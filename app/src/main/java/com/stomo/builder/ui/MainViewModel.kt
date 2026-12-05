@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import com.stomo.builder.core.ArgBuilder
 import com.stomo.builder.core.AttachmentManager
 import com.stomo.builder.core.BuildController
-import com.stomo.builder.core.BuildOutcome
 import com.stomo.builder.core.BuildState
 import com.stomo.builder.core.EnvStatus
 import com.stomo.builder.core.EnvironmentProbe
@@ -36,6 +35,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val store = SettingsStore(app)
     private val probeShell = RootShell()
+    private var autoSetupAttempted = false
+
+    var pendingSlot: AttachmentManager.Slot? = null
 
     private val _options = MutableStateFlow(store.load())
     val options: StateFlow<BuildOptions> = _options.asStateFlow()
@@ -115,23 +117,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _env.value = probed
             _busy.value = false
             if (probed.rooted) {
-                BuildController.termux.ensureStarted(_options.value.workDir)
+                if (!probed.runtimeReady && !autoSetupAttempted) {
+                    autoSetupAttempted = true
+                    setupTermuxRuntime()
+                } else if (probed.termuxBash) {
+                    BuildController.termux.ensureStarted(_options.value.workDir)
+                }
             }
+        }
+    }
+
+    fun setupTermuxRuntime() {
+        BuildController.termux.setupStandaloneAndDeps(
+            context = getApplication(),
+            shell = probeShell,
+            workDir = _options.value.workDir
+        ) { res ->
+            viewModelScope.launch {
+                _toast.emit(res.fold(
+                    { "Termux runtime & packages ready!" },
+                    { "Setup failed: ${it.message}" }
+                ))
+            }
+            refreshEnvironment()
         }
     }
 
     fun buildBlockerReason(env: EnvStatus, ws: Workspace, st: BuildState): String? {
         if (st.isRunning) return "Build already running"
         env.blockers.firstOrNull()?.let { return it }
-        if (ws.baseZip == null) return "Attach STOMO Base zip (*STOMO*BASE*.zip)"
-        if (ws.devicesZip == null) return "Attach STOMO Devices zip (*STOMO*DEVICE*.zip)"
-        if (!ws.hasFirmware) return "Attach stock firmware files or folder"
-        if (!bundledScript && !ws.scriptInFolder) return "Attach build_stomo.sh"
+        if (ws.baseZip == null) return "Select STOMO Base zip"
+        if (ws.devicesZip == null) return "Select STOMO Devices zip"
+        if (!ws.hasFirmware) return "Select Stock Firmware files or folder"
+        if (!bundledScript && !ws.scriptInFolder) return "Select build_stomo.sh"
         return null
     }
-
-    val canBuild: Boolean
-        get() = buildBlockerReason(_env.value, _workspace.value, buildState.value) == null
 
     fun startBuild() {
         val reason = buildBlockerReason(_env.value, _workspace.value, buildState.value)
@@ -160,12 +180,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         BuildController.termux.runCommand(cmd, _options.value.workDir)
     }
 
-    fun installTermuxDeps() {
-        BuildController.termux.installTermuxDeps(_options.value.workDir) {
-            refreshEnvironment()
-        }
-    }
-
     fun restartTerminal() {
         BuildController.termux.restart(_options.value.workDir)
     }
@@ -180,16 +194,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _importing.value = slot.display
             val o = _options.value
             val result = if (slot == AttachmentManager.Slot.FIRMWARE)
-                AttachmentManager.importFirmware(getApplication(), uris, o.workDir, o.deviceCodename)
+                AttachmentManager.importFirmware(getApplication(), uris, o.workDir, o.deviceCodename) {
+                    _importing.value = it
+                }
             else
-                AttachmentManager.importToWorkDir(getApplication(), slot, uris, o.workDir)
+                AttachmentManager.importToWorkDir(getApplication(), slot, uris, o.workDir) {
+                    _importing.value = it
+                }
             _importing.value = null
             _toast.emit(result.fold(
-                { "Imported ${it.size} file(s) to ${File(it.first()).parent}" },
-                { "Import failed: ${it.message}" }
+                { "Selected ${it.size} file(s): ${File(it.first()).name}" },
+                { "Selection failed: ${it.message}" }
             ))
             if (slot == AttachmentManager.Slot.SCRIPT) update { it.copy(useBundledScript = false) }
             scanWorkspace()
+        }
+    }
+
+    fun importFirmwareFolder(treeUri: Uri) {
+        viewModelScope.launch {
+            _importing.value = "Firmware folder"
+            val o = _options.value
+            val result = AttachmentManager.importFirmwareFolder(
+                getApplication(), treeUri, o.workDir, o.deviceCodename
+            ) { _importing.value = it }
+            _importing.value = null
+            result.fold(
+                { (codename, count) ->
+                    if (o.deviceCodename.isBlank() && codename != "stock") {
+                        update { it.copy(deviceCodename = codename) }
+                    }
+                    _toast.emit("Loaded $count firmware file(s) in $codename/")
+                },
+                { _toast.emit("Folder failed: ${it.message}") }
+            )
+            scanWorkspace()
+        }
+    }
+
+    fun setWorkspaceFromTree(treeUri: Uri) {
+        val path = AttachmentManager.resolveTreePath(treeUri)
+        if (path != null) {
+            setWorkDir(path)
+            viewModelScope.launch { _toast.emit("Workspace: $path") }
+        } else {
+            viewModelScope.launch { _toast.emit("Could not resolve folder path; enter path manually.") }
         }
     }
 
@@ -199,11 +248,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val path = buildState.value.logFilePath
         if (path != null && File(path).isFile) OutputManager.share(getApplication(), path, "text/plain")
         else OutputManager.shareText(getApplication(), BuildController.log.snapshotText(), "STOMO build log")
-    }
-
-    fun openFolder(dir: String) {
-        if (!OutputManager.openFolder(getApplication(), dir))
-            viewModelScope.launch { _toast.emit("Path: $dir") }
     }
 
     fun copyToDownloads(path: String) {

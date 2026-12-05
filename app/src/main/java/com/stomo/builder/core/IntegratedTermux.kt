@@ -1,5 +1,6 @@
 package com.stomo.builder.core
 
+import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,7 +13,7 @@ import java.io.OutputStreamWriter
 
 /**
  * Persistent interactive Termux shell hosted directly inside the app via root (su),
- * using Termux's bash, binaries, and libraries.
+ * using Termux's bash, binaries, and libraries (with standalone auto-bootstrap).
  */
 class IntegratedTermux(private val log: LogBuffer) {
 
@@ -21,6 +22,7 @@ class IntegratedTermux(private val log: LogBuffer) {
 
     private var process: Process? = null
     private var writer: BufferedWriter? = null
+    @Volatile private var starting = false
 
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
@@ -30,18 +32,21 @@ class IntegratedTermux(private val log: LogBuffer) {
 
     fun ensureStarted(workDir: String) {
         synchronized(lock) {
-            if (process?.isAlive == true) return
+            if (process?.isAlive == true || starting) return
+            starting = true
         }
-        scope.launch { startShell(workDir) }
+        scope.launch { startShell(workDir, announce = log.lines.value.isEmpty()) }
     }
 
     fun restart(workDir: String) {
         stop()
-        scope.launch { startShell(workDir) }
+        synchronized(lock) { starting = true }
+        scope.launch { startShell(workDir, announce = true) }
     }
 
     fun stop() {
         synchronized(lock) {
+            starting = false
             runCatching { writer?.close() }
             runCatching { process?.destroyForcibly() }
             writer = null
@@ -51,7 +56,7 @@ class IntegratedTermux(private val log: LogBuffer) {
         }
     }
 
-    private fun startShell(workDir: String) {
+    private fun startShell(workDir: String, announce: Boolean) {
         try {
             val initCmd =
                 "if [ -x ${RootShell.TERMUX_BASH} ]; then " +
@@ -64,17 +69,19 @@ class IntegratedTermux(private val log: LogBuffer) {
                     "exec /system/bin/sh; " +
                 "fi"
 
-            val pb = ProcessBuilder("su", "-c", initCmd).redirectErrorStream(true)
-            val proc = pb.start()
+            val proc = ProcessBuilder("su", "-c", initCmd).redirectErrorStream(true).start()
             val bw = BufferedWriter(OutputStreamWriter(proc.outputStream))
 
             synchronized(lock) {
                 process = proc
                 writer = bw
+                starting = false
                 _connected.value = true
             }
 
-            log.append("\u001B[1;96m[termux]\u001B[0m Integrated Termux shell ready (${workDir})")
+            if (announce) {
+                log.append("\u001B[1;96m[termux]\u001B[0m Shell ready ($workDir)")
+            }
 
             val reader = proc.inputStream.bufferedReader()
             while (true) {
@@ -85,6 +92,7 @@ class IntegratedTermux(private val log: LogBuffer) {
             log.append("\u001B[1;91m[termux]\u001B[0m Shell error: ${t.message}", isError = true)
         } finally {
             synchronized(lock) {
+                starting = false
                 _connected.value = false
                 process = null
                 writer = null
@@ -97,7 +105,7 @@ class IntegratedTermux(private val log: LogBuffer) {
         if (trimmed.isEmpty()) return
         scope.launch {
             if (process?.isAlive != true) {
-                startShellAsync(workDir)
+                ensureStartedBlocking(workDir)
             }
             log.append("\u001B[1;92mtermux#\u001B[0m $trimmed")
             synchronized(lock) {
@@ -117,40 +125,29 @@ class IntegratedTermux(private val log: LogBuffer) {
         }
     }
 
-    fun installTermuxDeps(workDir: String, onDone: () -> Unit) {
-        scope.launch {
+    fun setupStandaloneAndDeps(
+        context: Context,
+        shell: RootShell,
+        workDir: String,
+        onDone: (Result<Unit>) -> Unit
+    ) {
+        synchronized(lock) {
+            if (_busy.value) return
             _busy.value = true
-            log.append("\u001B[1;93m[termux]\u001B[0m Installing Termux packages (python, unzip, erofs-utils)...")
-            // Termux pkg refuses to run as uid 0, so run as Termux's own uid via su.
-            val cmd = """
-                TUID=${'$'}(stat -c %u ${RootShell.TERMUX_PREFIX} 2>/dev/null)
-                if [ -z "${'$'}TUID" ]; then
-                    echo "[ERROR] Termux directory not found at ${RootShell.TERMUX_PREFIX}"
-                else
-                    su "${'$'}TUID" -s ${RootShell.TERMUX_BASH} -c "export PREFIX=${RootShell.TERMUX_PREFIX} HOME=${RootShell.TERMUX_HOME} PATH=${RootShell.TERMUX_BIN}:${'$'}PATH LD_LIBRARY_PATH=${RootShell.TERMUX_LIB} TMPDIR=${RootShell.TERMUX_PREFIX}/tmp; pkg update -y && pkg install -y python unzip" 2>&1
-                fi
-            """.trimIndent()
-            runOneShot(cmd, workDir)
+        }
+        scope.launch {
+            val res = TermuxBootstrap.ensureRuntimeAndPackages(context, shell, log)
             _busy.value = false
-            onDone()
+            if (res.isSuccess) {
+                restart(workDir)
+            } else {
+                log.append("\u001B[1;91m[setup]\u001B[0m Failed: ${res.exceptionOrNull()?.message}", isError = true)
+            }
+            onDone(res)
         }
     }
 
-    private fun runOneShot(script: String, workDir: String) {
-        runCatching {
-            val pb = ProcessBuilder("su", "-c", "cd ${ArgBuilder.quote(workDir)} 2>/dev/null; $script")
-                .redirectErrorStream(true)
-            val p = pb.start()
-            p.outputStream.close()
-            p.inputStream.bufferedReader().forEachLine { log.append(it) }
-            val code = p.waitFor()
-            log.append("\u001B[1;96m[termux]\u001B[0m Finished (exit $code)")
-        }.onFailure {
-            log.append("\u001B[1;91m[termux]\u001B[0m Failed: ${it.message}", isError = true)
-        }
-    }
-
-    private fun startShellAsync(workDir: String) {
+    private fun ensureStartedBlocking(workDir: String) {
         val initCmd =
             "if [ -x ${RootShell.TERMUX_BASH} ]; then " +
                 RootShell.termuxEnvPrefix() +

@@ -8,6 +8,9 @@ class RootShell {
     companion object {
         const val TERMUX_PREFIX = "/data/data/com.termux/files/usr"
         const val TERMUX_HOME = "/data/data/com.termux/files/home"
+        const val STANDALONE_ROOT = "/data/local/stomo_termux"
+        const val STANDALONE_PREFIX = "$STANDALONE_ROOT/usr"
+        const val STANDALONE_HOME = "$STANDALONE_ROOT/home"
         const val TERMUX_BASH = "$TERMUX_PREFIX/bin/bash"
         const val TERMUX_BIN = "$TERMUX_PREFIX/bin"
         const val TERMUX_LIB = "$TERMUX_PREFIX/lib"
@@ -15,7 +18,7 @@ class RootShell {
         fun termuxEnvPrefix(): String =
             "export PREFIX=\"$TERMUX_PREFIX\"; " +
                 "export HOME=\"$TERMUX_HOME\"; " +
-                "export TMPDIR=\"/data/local/tmp\"; " +
+                "export TMPDIR=\"$TERMUX_PREFIX/tmp\"; " +
                 "export PATH=\"$TERMUX_BIN:/apex/com.android.art/bin:/system/bin:/system/xbin:\$PATH\"; " +
                 "export LD_LIBRARY_PATH=\"$TERMUX_LIB\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}\"; "
     }
@@ -27,9 +30,9 @@ class RootShell {
     }.getOrDefault(false)
 
     fun suVersion(): String = runCatching {
-        val p = ProcessBuilder("su", "-c", "su --version 2>&1; echo ---; which su").start()
+        val p = ProcessBuilder("su", "-c", "su --version 2>&1").start()
         p.waitFor(10, TimeUnit.SECONDS)
-        p.inputStream.bufferedReader().readText().trim().ifBlank { "su" }
+        p.inputStream.bufferedReader().readText().trim().lines().firstOrNull()?.ifBlank { "su" } ?: "su"
     }.getOrDefault("unknown")
 
     fun isExecutable(path: String): Boolean =

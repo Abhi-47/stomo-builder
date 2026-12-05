@@ -22,7 +22,6 @@ import com.stomo.builder.ui.theme.StomoTheme
 class MainActivity : ComponentActivity() {
 
     private val vm: MainViewModel by viewModels()
-    private var pendingSlot: AttachmentManager.Slot? = null
 
     private val notificationLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { vm.refreshEnvironment() }
@@ -32,20 +31,33 @@ class MainActivity : ComponentActivity() {
 
     private val pickSingle =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            val slot = pendingSlot ?: return@registerForActivityResult
+            val slot = vm.pendingSlot ?: return@registerForActivityResult
+            vm.pendingSlot = null
             if (uri != null) vm.importAttachment(slot, listOf(uri))
-            pendingSlot = null
         }
 
     private val pickMultiple =
         registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            val slot = pendingSlot ?: return@registerForActivityResult
+            val slot = vm.pendingSlot ?: return@registerForActivityResult
+            vm.pendingSlot = null
             if (uris.isNotEmpty()) vm.importAttachment(slot, uris)
-            pendingSlot = null
+        }
+
+    private val pickFirmwareTree =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) vm.importFirmwareFolder(uri)
+        }
+
+    private val pickWorkspaceTree =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) vm.setWorkspaceFromTree(uri)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getString(KEY_PENDING_SLOT)?.let { name ->
+            vm.pendingSlot = AttachmentManager.Slot.entries.firstOrNull { it.name == name }
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
@@ -59,11 +71,18 @@ class MainActivity : ComponentActivity() {
                     onRequestBatteryExemption = ::requestBatteryExemption,
                     onRequestTermuxPermission = ::requestTermuxPermission,
                     onOpenTermux = ::openTermux,
-                    onPickSingle = { slot -> pendingSlot = slot; pickSingle.launch(arrayOf("*/*")) },
-                    onPickMultiple = { slot -> pendingSlot = slot; pickMultiple.launch(arrayOf("*/*")) }
+                    onPickSingle = { slot -> vm.pendingSlot = slot; pickSingle.launch(arrayOf("*/*")) },
+                    onPickMultiple = { slot -> vm.pendingSlot = slot; pickMultiple.launch(arrayOf("*/*")) },
+                    onPickFirmwareFolder = { pickFirmwareTree.launch(null) },
+                    onPickWorkspaceFolder = { pickWorkspaceTree.launch(null) }
                 )
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        vm.pendingSlot?.let { outState.putString(KEY_PENDING_SLOT, it.name) }
     }
 
     override fun onResume() {
@@ -99,5 +118,9 @@ class MainActivity : ComponentActivity() {
         runCatching {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         }
+    }
+
+    private companion object {
+        const val KEY_PENDING_SLOT = "pending_slot"
     }
 }
