@@ -5,13 +5,13 @@ import com.stomo.builder.model.Feature
 import com.stomo.builder.model.UtilityMode
 import java.io.File
 
-/** Turns BuildOptions into the exact argument line, and writes the Termux launcher wrapper. */
+/** Turns BuildOptions into the exact argument line, and writes launcher scripts. */
 object ArgBuilder {
 
     data class Launch(val launcherPath: String, val liveLog: String, val exitFile: String)
 
     fun args(o: BuildOptions): List<String> {
-        val a = mutableListOf("-y", "-a", o.androidVersion.toString())
+        val a = mutableListOf("-y", "-a", o.androidVersion.toString(), "--input", o.workDir)
         if (o.deviceCodename.isNotBlank()) { a += "-d"; a += o.deviceCodename.trim().lowercase() }
         if (o.locale.isNotBlank()) { a += "-l"; a += o.locale.trim() }
         a += if (o.keepGboard) "--keep-gboard" else "--remove-gboard"
@@ -29,12 +29,12 @@ object ArgBuilder {
     fun previewCommand(scriptPath: String, o: BuildOptions): String =
         "bash ${quote(scriptPath)} " + args(o).joinToString(" ") { quote(it) }
 
-    /**
-     * Writes .stomo_launch.sh into the workspace. It sets the Termux env, cds into
-     * the workspace, runs build_stomo.sh, tees everything to a live log, and records
-     * the exit code. build_stomo.sh then self-elevates with su as usual.
-     */
-    fun writeLauncher(workDir: String, scriptPath: String, o: BuildOptions): Result<Launch> {
+    fun writeLauncher(
+        workDir: String,
+        scriptPath: String,
+        o: BuildOptions,
+        forceColor: Boolean = true
+    ): Result<Launch> {
         val dir = File(workDir)
         if (!dir.isDirectory) return Result.failure(IllegalStateException("Workspace missing: $workDir"))
         val live = File(dir, ".stomo_live.log")
@@ -44,10 +44,10 @@ object ArgBuilder {
 
         val body = buildString {
             append("#!").append(RootShell.TERMUX_BASH).append('\n')
-            append("export PATH=\"").append(RootShell.TERMUX_BIN).append(":\$PATH\"\n")
-            append("export LD_LIBRARY_PATH=\"").append(RootShell.TERMUX_LIB).append("\"\n")
-            append("export FORCE_COLOR=0\n")
-            append("export TERM=dumb\n")
+            append(RootShell.termuxEnvPrefix()).append('\n')
+            append("mkdir -p /data/local/tmp 2>/dev/null || true\n")
+            append("export FORCE_COLOR=").append(if (forceColor) "1" else "0").append('\n')
+            append("export TERM=").append(if (forceColor) "xterm-256color" else "dumb").append('\n')
             append("cd ").append(quote(workDir)).append(" || exit 90\n")
             append("rm -f ").append(quote(live.absolutePath)).append(' ').append(quote(exit.absolutePath)).append('\n')
             append(RootShell.TERMUX_BASH).append(' ').append(quote(scriptPath)).append(' ').append(argLine)
@@ -64,24 +64,46 @@ object ArgBuilder {
         }
     }
 
-    fun utilityCommand(scriptPath: String, workDir: String, mode: UtilityMode, targetDir: String): String =
-        envPrefix(workDir) + "${RootShell.TERMUX_BASH} ${quote(scriptPath)} ${mode.flag} ${quote(targetDir)}"
+    fun writeUtilityLauncher(
+        workDir: String,
+        scriptPath: String,
+        mode: UtilityMode,
+        targetDir: String
+    ): Result<Launch> {
+        val dir = File(workDir)
+        if (!dir.isDirectory) return Result.failure(IllegalStateException("Workspace missing: $workDir"))
+        val live = File(dir, ".stomo_live.log")
+        val exit = File(dir, ".stomo_exit")
+        val launcher = File(dir, ".stomo_util.sh")
+        val body = buildString {
+            append("#!").append(RootShell.TERMUX_BASH).append('\n')
+            append(RootShell.termuxEnvPrefix()).append('\n')
+            append("export FORCE_COLOR=1\nexport TERM=xterm-256color\n")
+            append("cd ").append(quote(workDir)).append(" || exit 90\n")
+            append("rm -f ").append(quote(live.absolutePath)).append(' ').append(quote(exit.absolutePath)).append('\n')
+            append(RootShell.TERMUX_BASH).append(' ').append(quote(scriptPath))
+                .append(' ').append(mode.flag).append(' ').append(quote(targetDir))
+                .append(" 2>&1 | tee ").append(quote(live.absolutePath)).append('\n')
+            append("code=\${PIPESTATUS[0]}\n")
+            append("echo \"").append(LogTailer.EXIT_MARKER).append("\$code\" >> ").append(quote(live.absolutePath)).append('\n')
+            append("echo \"\$code\" > ").append(quote(exit.absolutePath)).append('\n')
+            append("exit \$code\n")
+        }
+        return runCatching {
+            launcher.writeText(body)
+            launcher.setExecutable(true)
+            Launch(launcher.absolutePath, live.absolutePath, exit.absolutePath)
+        }
+    }
 
     fun fixPermissionsCommand(outputDir: String): String =
         "chmod -R a+rX ${quote(outputDir)} 2>/dev/null; " +
             "chown -R media_rw:media_rw ${quote(outputDir)} 2>/dev/null; true"
 
     fun killCommand(): String =
-        "pkill -9 -f build_stomo.sh 2>/dev/null; pkill -9 -f mkfs.erofs 2>/dev/null; " +
+        "pkill -9 -f build_stomo.sh 2>/dev/null; pkill -9 -f '.stomo_launch.sh' 2>/dev/null; " +
+            "pkill -9 -f mkfs.erofs 2>/dev/null; pkill -9 -f extract.erofs 2>/dev/null; " +
             "pkill -9 -f simg2img 2>/dev/null; pkill -9 -f img2simg 2>/dev/null; true"
-
-    private fun envPrefix(workDir: String): String = buildString {
-        append("export PATH=\"${RootShell.TERMUX_BIN}:/apex/com.android.art/bin:/system/bin:/system/xbin:\$PATH\"; ")
-        append("export LD_LIBRARY_PATH=\"${RootShell.TERMUX_LIB}\"; ")
-        append("export HOME=/data/local/tmp; export TMPDIR=/data/local/tmp; ")
-        append("export FORCE_COLOR=0; export TERM=dumb; ")
-        append("cd ${quote(workDir)} || exit 90; ")
-    }
 
     fun quote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 

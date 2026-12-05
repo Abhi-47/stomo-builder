@@ -26,29 +26,33 @@ data class EnvStatus(
     val blockers: List<String>
         get() = buildList {
             if (!allFilesAccess) add("All files access is not granted.")
-            if (!termuxInstalled) add("Termux is not installed.")
-            if (termuxInstalled && !termuxRunPermission) add("RUN_COMMAND permission for Termux not granted.")
             if (!rooted) add("Root (su) is not available or was denied.")
-            if (!termuxBash) add("Termux bash not found at ${RootShell.TERMUX_BASH}.")
-            if (!python3) add("python3 missing in Termux: run `pkg install python unzip`.")
-            if (dataFreeBytes in 1 until MIN_DATA_FREE)
-                add("Only ${human(dataFreeBytes)} free on /data; the build needs about 40 GB.")
+            if (!termuxInstalled && !termuxBash) add("Termux is not installed.")
+            if (rooted && termuxInstalled && !termuxBash)
+                add("Termux bootstrap incomplete (bash missing). Open Termux once or reinstall it.")
+            if (rooted && termuxBash && !python3)
+                add("python3 missing in Termux — tap 'Install Deps' in the Termux console.")
+            if (dataFreeBytes in 1 until MIN_DATA_FREE_BLOCK)
+                add("Only ${human(dataFreeBytes)} free on /data; need at least 8 GB.")
         }
 
     val warnings: List<String>
         get() = buildList {
-            if (!notificationsAllowed) add("Notifications are off: no background build progress.")
-            if (!unzip) add("unzip not found in Termux; the script will try to install it.")
-            if (!erofsTools) add("erofs-utils not detected; the script falls back to its DNA tools.")
+            if (!notificationsAllowed) add("Notifications are off: no background build notification.")
+            if (!unzip && termuxBash) add("unzip missing in Termux — tap 'Install Deps' to install it.")
+            if (!erofsTools) add("erofs-utils not in Termux (script falls back to DNA tools).")
+            if (dataFreeBytes in MIN_DATA_FREE_BLOCK until MIN_DATA_FREE_WARN)
+                add("Free /data space is ${human(dataFreeBytes)} (30+ GB recommended).")
             if (workDirFreeBytes in 1 until MIN_WORKDIR_FREE)
-                add("Only ${human(workDirFreeBytes)} free on the workspace volume.")
+                add("Only ${human(workDirFreeBytes)} free on workspace storage.")
         }
 
     val ready: Boolean get() = checked && blockers.isEmpty()
 
     companion object {
-        const val MIN_DATA_FREE = 40L * 1024 * 1024 * 1024
-        const val MIN_WORKDIR_FREE = 12L * 1024 * 1024 * 1024
+        const val MIN_DATA_FREE_BLOCK = 8L * 1024 * 1024 * 1024
+        const val MIN_DATA_FREE_WARN = 30L * 1024 * 1024 * 1024
+        const val MIN_WORKDIR_FREE = 10L * 1024 * 1024 * 1024
         fun human(bytes: Long): String {
             if (bytes <= 0) return "unknown"
             val u = listOf("B", "KB", "MB", "GB", "TB"); var v = bytes.toDouble(); var i = 0
@@ -64,32 +68,46 @@ object EnvironmentProbe {
         withContext(Dispatchers.IO) {
             val allFiles = hasAllFilesAccess()
             val notifications = hasNotificationPermission(context)
-            val termuxInstalled = TermuxRunner.isInstalled(context)
+            val termuxPkg = TermuxRunner.isInstalled(context)
             val termuxPerm = TermuxRunner.hasRunPermission(context)
             val rooted = shell.rootAvailable()
 
             if (!rooted) {
                 return@withContext EnvStatus(
                     checked = true, allFilesAccess = allFiles, notificationsAllowed = notifications,
-                    termuxInstalled = termuxInstalled, termuxRunPermission = termuxPerm, rooted = false,
+                    termuxInstalled = termuxPkg, termuxRunPermission = termuxPerm, rooted = false,
                     dataFreeBytes = freeBytes("/data"), workDirFreeBytes = freeBytes(workDir)
                 )
             }
-            val bash = shell.isExecutable(RootShell.TERMUX_BASH)
+
+            // Probe inside su because /data/data/com.termux is unreadable to unprivileged app UIDs.
             val probe = shell.exec(
-                "export PATH=${RootShell.TERMUX_BIN}:\$PATH; " +
-                    "command -v python3 >/dev/null 2>&1 && echo PY; " +
+                RootShell.termuxEnvPrefix() +
+                    "[ -d ${RootShell.TERMUX_PREFIX} ] && echo TDIR; " +
+                    "[ -x ${RootShell.TERMUX_BASH} ] && echo BASH; " +
+                    "python3 -c 'import sys' >/dev/null 2>&1 && echo PY; " +
                     "command -v unzip >/dev/null 2>&1 && echo UNZIP; " +
-                    "command -v mkfs.erofs >/dev/null 2>&1 && echo EROFS; true", 20_000
+                    "command -v mkfs.erofs >/dev/null 2>&1 && echo EROFS; true",
+                20_000
             ).output
 
+            val hasTdir = probe.contains("TDIR")
+            val hasBash = probe.contains("BASH")
+
             EnvStatus(
-                checked = true, allFilesAccess = allFiles, notificationsAllowed = notifications,
-                termuxInstalled = termuxInstalled, termuxRunPermission = termuxPerm,
-                rooted = true, suImpl = shell.suVersion(), termuxBash = bash,
-                python3 = probe.contains("PY"), unzip = probe.contains("UNZIP"),
+                checked = true,
+                allFilesAccess = allFiles,
+                notificationsAllowed = notifications,
+                termuxInstalled = termuxPkg || hasTdir || hasBash,
+                termuxRunPermission = termuxPerm,
+                rooted = true,
+                suImpl = shell.suVersion(),
+                termuxBash = hasBash,
+                python3 = probe.contains("PY"),
+                unzip = probe.contains("UNZIP"),
                 erofsTools = probe.contains("EROFS"),
-                dataFreeBytes = freeBytes("/data"), workDirFreeBytes = freeBytes(workDir)
+                dataFreeBytes = freeBytes("/data"),
+                workDirFreeBytes = freeBytes(workDir)
             )
         }
 

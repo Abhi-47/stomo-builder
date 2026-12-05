@@ -31,9 +31,8 @@ data class BuildOptions(
     val disabledExtraKeys: String = "",
     val extraArgs: String = "",
     val useBundledScript: Boolean = true,
-    // v1.1 Termux run mode
-    val runInTermux: Boolean = true,
-    val termuxBackground: Boolean = false   // false = visible Termux terminal
+    val externalTermux: Boolean = false,
+    val termuxBackground: Boolean = false
 ) {
     fun isEnabled(f: Feature): Boolean = f.key !in disabledFeatures
     fun toggle(f: Feature, enabled: Boolean): BuildOptions =
@@ -48,12 +47,11 @@ data class BuildOptions(
 }
 
 enum class UtilityMode(val label: String, val flag: String) {
-    CONVERT_XML("Convert Motorola XML", "--convert-xml"),
-    GEN_FLASH_BAT("Generate #FLASH_STOMO_EN.bat", "--gen-flash-bat"),
-    ZIP_ONLY("Repack output folder into ZIP", "--zip-only")
+    CONVERT_XML("Convert XML", "--convert-xml"),
+    GEN_FLASH_BAT("Gen Flash .bat", "--gen-flash-bat"),
+    ZIP_ONLY("Repack ZIP", "--zip-only")
 }
 
-/** One checkbox in the flag checklist. `flagWhenChecked` is the exact token emitted. */
 data class FlagSpec(
     val id: String,
     val label: String,

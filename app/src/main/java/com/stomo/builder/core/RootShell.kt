@@ -1,18 +1,23 @@
 package com.stomo.builder.core
 
-import android.content.Context
-import android.os.Build
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.TimeUnit
 
 class RootShell {
 
     companion object {
-        const val TERMUX_BASH = "/data/data/com.termux/files/usr/bin/bash"
-        const val TERMUX_BIN = "/data/data/com.termux/files/usr/bin"
-        const val TERMUX_LIB = "/data/data/com.termux/files/usr/lib"
+        const val TERMUX_PREFIX = "/data/data/com.termux/files/usr"
+        const val TERMUX_HOME = "/data/data/com.termux/files/home"
+        const val TERMUX_BASH = "$TERMUX_PREFIX/bin/bash"
+        const val TERMUX_BIN = "$TERMUX_PREFIX/bin"
+        const val TERMUX_LIB = "$TERMUX_PREFIX/lib"
+
+        fun termuxEnvPrefix(): String =
+            "export PREFIX=\"$TERMUX_PREFIX\"; " +
+                "export HOME=\"$TERMUX_HOME\"; " +
+                "export TMPDIR=\"/data/local/tmp\"; " +
+                "export PATH=\"$TERMUX_BIN:/apex/com.android.art/bin:/system/bin:/system/xbin:\$PATH\"; " +
+                "export LD_LIBRARY_PATH=\"$TERMUX_LIB\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}\"; "
     }
 
     fun rootAvailable(): Boolean = runCatching {
@@ -27,7 +32,8 @@ class RootShell {
         p.inputStream.bufferedReader().readText().trim().ifBlank { "su" }
     }.getOrDefault("unknown")
 
-    fun isExecutable(path: String): Boolean = File(path).canExecute()
+    fun isExecutable(path: String): Boolean =
+        File(path).canExecute() || exec("[ -x ${ArgBuilder.quote(path)} ] && echo OK", 5_000).output.contains("OK")
 
     data class ExecResult(val exitCode: Int, val output: String)
 

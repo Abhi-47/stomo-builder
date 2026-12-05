@@ -21,7 +21,7 @@ class SettingsStore(context: Context) {
         disabledExtraKeys = prefs.getString(K_DISABLED_EXTRA, "") ?: "",
         extraArgs = prefs.getString(K_EXTRA_ARGS, "") ?: "",
         useBundledScript = prefs.getBoolean(K_USE_BUNDLED, true),
-        runInTermux = prefs.getBoolean(K_RUN_TERMUX, true),
+        externalTermux = prefs.getBoolean(K_EXTERNAL_TERMUX, false),
         termuxBackground = prefs.getBoolean(K_TERMUX_BG, false)
     )
 
@@ -40,7 +40,7 @@ class SettingsStore(context: Context) {
             .putString(K_DISABLED_EXTRA, o.disabledExtraKeys)
             .putString(K_EXTRA_ARGS, o.extraArgs)
             .putBoolean(K_USE_BUNDLED, o.useBundledScript)
-            .putBoolean(K_RUN_TERMUX, o.runInTermux)
+            .putBoolean(K_EXTERNAL_TERMUX, o.externalTermux)
             .putBoolean(K_TERMUX_BG, o.termuxBackground)
             .apply()
     }
@@ -51,6 +51,6 @@ class SettingsStore(context: Context) {
         const val K_SKIP_XML = "skip_xml"; const val K_UNCOMPRESSED = "uncompressed_erofs"; const val K_DEBUG_ADB = "debug_adb"
         const val K_DISABLED = "disabled_features"; const val K_DISABLED_EXTRA = "disabled_extra"
         const val K_EXTRA_ARGS = "extra_args"; const val K_USE_BUNDLED = "use_bundled"
-        const val K_RUN_TERMUX = "run_termux"; const val K_TERMUX_BG = "termux_bg"
+        const val K_EXTERNAL_TERMUX = "external_termux"; const val K_TERMUX_BG = "termux_bg"
     }
 }

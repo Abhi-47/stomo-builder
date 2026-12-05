@@ -18,16 +18,26 @@ object ScriptInstaller {
     }.getOrDefault("n/a")
 
     fun install(ctx: Context, workDir: String, useBundled: Boolean, shell: RootShell): Result<String> = runCatching {
-        val target = File(workDir, "build_stomo.sh")
+        val dir = File(workDir)
+        if (!dir.exists()) dir.mkdirs()
+        val target = File(dir, "build_stomo.sh")
         if (useBundled) {
-            ctx.assets.open("build_stomo.sh").use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
+            val raw = ctx.assets.open("build_stomo.sh").bufferedReader().use { it.readText() }
+                .replace("\r\n", "\n")
+            val wroteDirectly = runCatching { target.writeText(raw); true }.getOrDefault(false)
+            if (!wroteDirectly) {
+                val staged = File(ctx.cacheDir, "build_stomo.sh")
+                staged.writeText(raw)
+                val res = shell.exec("cp ${ArgBuilder.quote(staged.absolutePath)} ${ArgBuilder.quote(target.absolutePath)}")
+                if (res.exitCode != 0) throw IllegalStateException("Cannot copy build_stomo.sh: ${res.output}")
+            }
+        } else {
+            if (!target.isFile) throw IllegalStateException("build_stomo.sh not found in $workDir")
+            runCatching {
+                val text = target.readText().replace("\r\n", "\n")
+                target.writeText(text)
             }
         }
-        if (!target.isFile) throw IllegalStateException("build_stomo.sh not found in $workDir")
-        // strip CRLF
-        val text = target.readText().replace("\r\n", "\n")
-        target.writeText(text)
         shell.exec("chmod 755 ${ArgBuilder.quote(target.absolutePath)}", 10_000)
         target.absolutePath
     }

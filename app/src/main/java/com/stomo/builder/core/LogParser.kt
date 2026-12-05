@@ -10,7 +10,10 @@ object LogParser {
         return m.groupValues[1].toInt() to m.groupValues[2].toInt()
     }
 
-    fun parsePhase(line: String): String? = null
+    fun parsePhase(line: String): String? {
+        val m = Regex("▶\\s*(.+)").find(line) ?: return null
+        return m.groupValues[1].trim().takeIf { it.isNotEmpty() }
+    }
 
     fun parseZipPath(line: String): String? {
         val m = Regex("Flash ZIP\\s*:\\s*(.+)").find(line) ?: return null

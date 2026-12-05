@@ -1,22 +1,103 @@
 package com.stomo.builder.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Tab
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.ClearAll
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stomo.builder.core.AnsiParser
 import com.stomo.builder.core.AttachmentManager
+import com.stomo.builder.core.BuildOutcome
+import com.stomo.builder.core.BuildState
 import com.stomo.builder.core.EnvStatus
+import com.stomo.builder.core.LogLine
 import com.stomo.builder.model.BuildOptions
+import com.stomo.builder.model.Feature
+import com.stomo.builder.model.FlagCatalog
+import com.stomo.builder.model.OutputArtifact
+import com.stomo.builder.model.UtilityMode
+import com.stomo.builder.model.Workspace
+import com.stomo.builder.ui.theme.StomoAmber
+import com.stomo.builder.ui.theme.StomoBg
+import com.stomo.builder.ui.theme.StomoBorder
+import com.stomo.builder.ui.theme.StomoCyan
+import com.stomo.builder.ui.theme.StomoGreen
+import com.stomo.builder.ui.theme.StomoRed
+import com.stomo.builder.ui.theme.StomoSurface
+import com.stomo.builder.ui.theme.StomoSurfaceAlt
+import com.stomo.builder.ui.theme.StomoTerminalBg
+import kotlinx.coroutines.delay
+import java.io.File
 
-enum class BuildPhase { IDLE, RUNNING, FINISHED }
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BuildScreen(
     vm: MainViewModel,
@@ -31,78 +112,824 @@ fun BuildScreen(
     val options by vm.options.collectAsStateWithLifecycle()
     val env by vm.env.collectAsStateWithLifecycle()
     val workspace by vm.workspace.collectAsStateWithLifecycle()
-    var tab by remember { mutableIntStateOf(0) }
     val buildState by vm.buildState.collectAsStateWithLifecycle()
-    val phase = if (buildState.isRunning) BuildPhase.RUNNING else BuildPhase.IDLE
+    val logLines by vm.logLines.collectAsStateWithLifecycle()
+    val termuxConnected by vm.termuxConnected.collectAsStateWithLifecycle()
+    val termuxBusy by vm.termuxBusy.collectAsStateWithLifecycle()
+    val importing by vm.importing.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
 
-    Column {
-        ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Setup") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Attach") })
-            Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Checklist") })
-            Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("Features") })
-            Tab(selected = tab == 4, onClick = { tab = 4 }, text = { Text("Build") })
-            Tab(selected = tab == 5, onClick = { tab = 5 }, text = { Text("Output") })
-        }
-        when (tab) {
-            0 -> SetupTab(vm, options, env, workspace, onRequestAllFiles, onRequestNotifications,
-                          onRequestBatteryExemption, onRequestTermuxPermission, onOpenTermux)
-            1 -> AttachTab(vm, onPickSingle, onPickMultiple)
-            2 -> ChecklistTab(vm)
-            3 -> FeaturesTab(vm, options)
-            4 -> BuildTab(vm)
-            5 -> OutputTab(vm, options)
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        vm.toast.collect { msg -> snackbarHostState.showSnackbar(msg) }
+    }
+
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(buildState.isRunning) {
+        while (buildState.isRunning) {
+            nowMs = System.currentTimeMillis()
+            delay(1000)
         }
     }
-}
 
-@Composable
-fun SetupTab(
-    vm: MainViewModel, options: BuildOptions, env: EnvStatus, workspace: com.stomo.builder.model.Workspace,
-    onRequestAllFiles: () -> Unit, onRequestNotifications: () -> Unit,
-    onRequestBatteryExemption: () -> Unit, onRequestTermuxPermission: () -> Unit, onOpenTermux: () -> Unit
-) {
-    Column {
-        SectionCard("Permissions & environment") {
-            CheckRow("All files access", if (env.allFilesAccess) CheckLevel.OK else CheckLevel.FAIL, null)
-            CheckRow("Termux installed", if (env.termuxInstalled) CheckLevel.OK else CheckLevel.FAIL,
-                if (env.termuxInstalled) "com.termux (F-Droid or GitHub build)" else "Install Termux from F-Droid")
-            CheckRow("Termux RUN_COMMAND permission", if (env.termuxRunPermission) CheckLevel.OK else CheckLevel.FAIL,
-                if (env.termuxRunPermission) null else "Lets this app launch build_stomo.sh inside Termux")
-            if (env.termuxInstalled && !env.termuxRunPermission) {
-                androidx.compose.material3.OutlinedButton(onClick = onRequestTermuxPermission) { Text("Grant Termux permission") }
+    var terminalExpanded by remember { mutableStateOf(false) }
+    var optionsExpanded by remember { mutableStateOf(false) }
+    var featuresExpanded by remember { mutableStateOf(false) }
+    var utilsExpanded by remember { mutableStateOf(false) }
+    var customPathOpen by remember { mutableStateOf(false) }
+
+    val blocker = vm.buildBlockerReason(env, workspace, buildState)
+
+    Scaffold(
+        containerColor = StomoBg,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopHeaderBar(
+                options = options,
+                env = env,
+                buildState = buildState,
+                blocker = blocker,
+                busy = busy,
+                onRefresh = { vm.scanWorkspace(); vm.refreshEnvironment() }
+            )
+        },
+        bottomBar = {
+            StickyBuildBar(
+                buildState = buildState,
+                blocker = blocker,
+                importing = importing,
+                elapsedMs = if (buildState.isRunning && buildState.startedAtMs > 0) nowMs - buildState.startedAtMs else 0L,
+                onStartBuild = { vm.startBuild() },
+                onCancelBuild = { vm.cancelBuild() }
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .imePadding(),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                EnvironmentCard(
+                    env = env,
+                    termuxBusy = termuxBusy,
+                    onRequestAllFiles = onRequestAllFiles,
+                    onRequestNotifications = onRequestNotifications,
+                    onRequestBatteryExemption = onRequestBatteryExemption,
+                    onInstallDeps = { vm.installTermuxDeps() },
+                    onCleanTree = { vm.cleanWorkTree() }
+                )
             }
-            CheckRow("Root (su)", if (env.rooted) CheckLevel.OK else CheckLevel.FAIL, env.suImpl)
-        }
-        SectionCard("Run mode") {
-            ToggleRow("Show build inside Termux terminal",
-                "ON = opens a Termux session so you see the colour UI. OFF = headless background run.",
-                !options.termuxBackground) { v -> vm.update { it.copy(termuxBackground = !v) } }
-        }
-        SectionCard("Target") {
-            Text("Android ${options.androidVersion}")
-            Text("Device: ${options.deviceCodename.ifBlank { "auto" }}")
+
+            item {
+                IntegratedTermuxCard(
+                    logLines = logLines,
+                    buildState = buildState,
+                    connected = termuxConnected,
+                    busy = termuxBusy,
+                    expanded = terminalExpanded,
+                    elapsedMs = if (buildState.isRunning && buildState.startedAtMs > 0) nowMs - buildState.startedAtMs else 0L,
+                    onToggleExpand = { terminalExpanded = !terminalExpanded },
+                    onSendCommand = { vm.sendTerminalCommand(it) },
+                    onRestart = { vm.restartTerminal() },
+                    onClear = { vm.clearTerminal() },
+                    onShareLog = { vm.shareLog() },
+                    onOpenExternalTermux = onOpenTermux
+                )
+            }
+
+            item {
+                WorkspaceAndFilesCard(
+                    options = options,
+                    workspace = workspace,
+                    importing = importing,
+                    bundledScript = vm.bundledScript,
+                    bundledHash = vm.bundledScriptHash,
+                    customPathOpen = customPathOpen,
+                    onToggleCustomPath = { customPathOpen = !customPathOpen },
+                    onSetWorkDir = { vm.setWorkDir(it) },
+                    onChangeCodename = { v ->
+                        val cleaned = v.lowercase().filter { c -> c.isLetterOrDigit() || c in "._-" }
+                        vm.update { it.copy(deviceCodename = cleaned) }
+                    },
+                    onToggleBundledScript = { v -> vm.update { it.copy(useBundledScript = v) } },
+                    onPickSingle = onPickSingle,
+                    onPickMultiple = onPickMultiple
+                )
+            }
+
+            item {
+                val enabledCount = Feature.entries.count { options.isEnabled(it) }
+                CollapsibleSectionCard(
+                    title = "Target & Build Flags",
+                    summary = "Android ${options.androidVersion} · ${options.locale} · " +
+                        if (options.externalTermux) "External Termux" else "Integrated Termux",
+                    expanded = optionsExpanded,
+                    onToggle = { optionsExpanded = !optionsExpanded }
+                ) {
+                    Text("Android Target", style = MaterialTheme.typography.labelMedium, color = StomoCyan)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BuildOptions.ANDROID_TARGETS.forEach { ver ->
+                            FilterChip(
+                                selected = options.androidVersion == ver,
+                                onClick = { vm.update { it.copy(androidVersion = ver) } },
+                                label = { Text("Android $ver") }
+                            )
+                        }
+                    }
+
+                    Text("Locale", style = MaterialTheme.typography.labelMedium, color = StomoCyan)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BuildOptions.LOCALES.forEach { loc ->
+                            FilterChip(
+                                selected = options.locale == loc,
+                                onClick = { vm.update { it.copy(locale = loc) } },
+                                label = { Text(loc) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = StomoBorder)
+                    FlagCatalog.advanced.forEach { spec ->
+                        ToggleRow(
+                            label = spec.label,
+                            subtitle = spec.flagWhenChecked,
+                            value = spec.get(options),
+                            onChange = { v -> vm.update { spec.set(it, v) } }
+                        )
+                    }
+
+                    HorizontalDivider(color = StomoBorder)
+                    ToggleRow(
+                        label = "Use external Termux app instead of built-in terminal",
+                        subtitle = if (env.termuxRunPermission) "Runs via Termux RUN_COMMAND service"
+                        else "Requires RUN_COMMAND permission & allow-external-apps=true",
+                        value = options.externalTermux,
+                        onChange = { v -> vm.update { it.copy(externalTermux = v) } }
+                    )
+                    if (options.externalTermux && !env.termuxRunPermission) {
+                        OutlinedButton(onClick = onRequestTermuxPermission) {
+                            Text("Grant Termux RUN_COMMAND permission")
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = options.extraArgs,
+                        onValueChange = { v -> vm.update { it.copy(extraArgs = v) } },
+                        label = { Text("Extra CLI args (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text("Command Preview", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = vm.commandPreview,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = StomoCyan,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(StomoTerminalBg, RoundedCornerShape(8.dp))
+                            .padding(10.dp)
+                    )
+                }
+            }
+
+            item {
+                val enabledCount = Feature.entries.count { options.isEnabled(it) }
+                CollapsibleSectionCard(
+                    title = "STOMO Features",
+                    summary = "$enabledCount / ${Feature.entries.size} features enabled",
+                    expanded = featuresExpanded,
+                    onToggle = { featuresExpanded = !featuresExpanded }
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { vm.enableAllFeatures() }) { Text("Enable All") }
+                    }
+                    Feature.entries.forEach { f ->
+                        ToggleRow(
+                            label = "[${f.number}] ${f.label}",
+                            subtitle = if (options.isEnabled(f)) f.description else "Disabled (${f.disableFlag})",
+                            value = options.isEnabled(f),
+                            onChange = { v -> vm.toggleFeature(f, v) }
+                        )
+                    }
+                }
+            }
+
+            item {
+                CollapsibleSectionCard(
+                    title = "Utilities & Flash Tools",
+                    summary = "Convert Motorola XML, generate #FLASH_STOMO_EN.bat, or repack ZIP",
+                    expanded = utilsExpanded,
+                    onToggle = { utilsExpanded = !utilsExpanded }
+                ) {
+                    val targetDir = workspace.outputs.firstOrNull()?.dirPath ?: options.workDir
+                    Text("Target: $targetDir", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        UtilityMode.entries.forEach { mode ->
+                            OutlinedButton(
+                                onClick = { vm.startUtility(mode, targetDir) },
+                                enabled = !buildState.isRunning && env.rooted
+                            ) {
+                                Text(mode.label)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                OutputsCard(
+                    buildState = buildState,
+                    outputs = workspace.outputs,
+                    onDismissOutcome = { vm.dismissResult() },
+                    onShare = { vm.shareZip(it) },
+                    onCopyToDownloads = { vm.copyToDownloads(it) },
+                    onDelete = { vm.deleteOutput(it) }
+                )
+            }
         }
     }
 }
 
 @Composable
-fun FeaturesTab(vm: MainViewModel, options: BuildOptions) {
-    Column {
-        com.stomo.builder.model.Feature.entries.forEach { f ->
-            ToggleRow(f.label, f.description, options.isEnabled(f)) { v -> vm.toggleFeature(f, v) }
+private fun TopHeaderBar(
+    options: BuildOptions,
+    env: EnvStatus,
+    buildState: BuildState,
+    blocker: String?,
+    busy: Boolean,
+    onRefresh: () -> Unit
+) {
+    Surface(
+        color = StomoSurface,
+        border = BorderStroke(1.dp, StomoBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "STOMO OS Builder",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "A${options.androidVersion} · ${options.deviceCodename.ifBlank { "auto" }} · /data ${EnvStatus.human(env.dataFreeBytes)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            val (badgeLabel, level) = when {
+                buildState.isRunning -> "BUILDING" to CheckLevel.WARN
+                blocker == null -> "READY" to CheckLevel.OK
+                else -> "SETUP" to CheckLevel.FAIL
+            }
+            StatusPill(badgeLabel, level)
+            IconButton(onClick = onRefresh, enabled = !busy) {
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = StomoCyan)
+            }
         }
     }
 }
 
 @Composable
-fun BuildTab(vm: MainViewModel) {
-    Column {
-        androidx.compose.material3.Button(onClick = { vm.startBuild() }) { Text("Build STOMO OS ZIP") }
+private fun EnvironmentCard(
+    env: EnvStatus,
+    termuxBusy: Boolean,
+    onRequestAllFiles: () -> Unit,
+    onRequestNotifications: () -> Unit,
+    onRequestBatteryExemption: () -> Unit,
+    onInstallDeps: () -> Unit,
+    onCleanTree: () -> Unit
+) {
+    SectionCard(
+        title = "Environment & Termux Bridge",
+        subtitle = if (env.rooted) "Root: ${env.suImpl.lines().firstOrNull().orEmpty()}" else "Waiting for root (su)"
+    ) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StatusPill("Root", if (env.rooted) CheckLevel.OK else CheckLevel.FAIL)
+            StatusPill("Storage", if (env.allFilesAccess) CheckLevel.OK else CheckLevel.FAIL)
+            StatusPill("Termux Bash", if (env.termuxBash) CheckLevel.OK else CheckLevel.FAIL)
+            StatusPill("Python3", if (env.python3) CheckLevel.OK else CheckLevel.FAIL)
+            StatusPill("Unzip", if (env.unzip) CheckLevel.OK else CheckLevel.WARN)
+            StatusPill("Notifs", if (env.notificationsAllowed) CheckLevel.OK else CheckLevel.WARN)
+        }
+
+        env.blockers.forEach { b -> StatusBanner(b, StomoRed) }
+        env.warnings.forEach { w -> StatusBanner(w, StomoAmber) }
+
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (!env.allFilesAccess) {
+                OutlinedButton(onClick = onRequestAllFiles) { Text("Grant Storage") }
+            }
+            if (!env.notificationsAllowed) {
+                OutlinedButton(onClick = onRequestNotifications) { Text("Allow Notifs") }
+            }
+            if (env.rooted && env.termuxBash && (!env.python3 || !env.unzip)) {
+                Button(onClick = onInstallDeps, enabled = !termuxBusy) {
+                    Text(if (termuxBusy) "Installing…" else "Install Termux Deps")
+                }
+            }
+            OutlinedButton(onClick = onRequestBatteryExemption) { Text("Battery Unrestricted") }
+            if (env.rooted) {
+                OutlinedButton(onClick = onCleanTree) { Text("Clean /data/DNA") }
+            }
+        }
     }
 }
 
 @Composable
-fun OutputTab(vm: MainViewModel, options: BuildOptions) {
-    Column { Text("Output: ${options.workDir}") }
+private fun IntegratedTermuxCard(
+    logLines: List<LogLine>,
+    buildState: BuildState,
+    connected: Boolean,
+    busy: Boolean,
+    expanded: Boolean,
+    elapsedMs: Long,
+    onToggleExpand: () -> Unit,
+    onSendCommand: (String) -> Unit,
+    onRestart: () -> Unit,
+    onClear: () -> Unit,
+    onShareLog: () -> Unit,
+    onOpenExternalTermux: () -> Unit
+) {
+    var cmdInput by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(logLines.size) {
+        if (logLines.isNotEmpty()) {
+            listState.scrollToItem(logLines.lastIndex)
+        }
+    }
+
+    SectionCard(
+        title = "Integrated Termux Terminal",
+        subtitle = if (buildState.isRunning) {
+            val p = buildState.progress
+            val stepStr = if (p != null && p.step > 0) "Step ${p.step}/${p.totalSteps}" else "Starting"
+            "$stepStr · ${formatDuration(elapsedMs)} · ${p?.phase?.ifBlank { "Running build_stomo.sh" } ?: "Running"}"
+        } else if (connected) "Interactive Termux root shell active" else "Tap Restart or run a command to connect",
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (connected || buildState.isRunning) StomoGreen else StomoAmber)
+                )
+                IconButton(onClick = onToggleExpand, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = "Resize terminal"
+                    )
+                }
+                IconButton(onClick = onRestart, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Restart shell")
+                }
+                IconButton(onClick = onClear, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.ClearAll, contentDescription = "Clear terminal")
+                }
+                IconButton(onClick = onShareLog, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Share, contentDescription = "Share log")
+                }
+            }
+        }
+    ) {
+        if (buildState.isRunning) {
+            val frac = buildState.progress?.fraction
+            if (frac == null) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = StomoCyan)
+            } else {
+                LinearProgressIndicator(progress = { frac.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = StomoCyan)
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (expanded) 380.dp else 220.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(StomoTerminalBg)
+                .padding(10.dp)
+        ) {
+            if (logLines.isEmpty()) {
+                Text(
+                    "Termux terminal ready.\nRun commands below (e.g. ls -la, pkg install python unzip) or tap BUILD STOMO OS ROM.",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    items(logLines) { line ->
+                        val rendered = remember(line.raw) { AnsiParser.toAnnotatedString(line.raw) }
+                        Text(
+                            text = rendered,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = cmdInput,
+                onValueChange = { cmdInput = it },
+                placeholder = { Text("termux# enter command…", fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = {
+                    if (cmdInput.isNotBlank()) {
+                        onSendCommand(cmdInput)
+                        cmdInput = ""
+                    }
+                }),
+                modifier = Modifier.weight(1f)
+            )
+            Button(
+                onClick = {
+                    if (cmdInput.isNotBlank()) {
+                        onSendCommand(cmdInput)
+                        cmdInput = ""
+                    }
+                },
+                enabled = cmdInput.isNotBlank() && !busy,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Icon(Icons.Default.Send, contentDescription = "Run", modifier = Modifier.size(18.dp))
+            }
+        }
+
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("ls -la", "df -h /data /sdcard", "python3 --version", "which mkfs.erofs").forEach { quick ->
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = StomoSurfaceAlt,
+                    border = BorderStroke(1.dp, StomoBorder),
+                    onClick = { onSendCommand(quick) }
+                ) {
+                    Text(
+                        quick,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = StomoCyan
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = StomoSurfaceAlt,
+                border = BorderStroke(1.dp, StomoBorder),
+                onClick = onOpenExternalTermux
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(12.dp), tint = StomoGreen)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Open Termux", fontSize = 11.sp, color = StomoGreen)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceAndFilesCard(
+    options: BuildOptions,
+    workspace: Workspace,
+    importing: String?,
+    bundledScript: Boolean,
+    bundledHash: String,
+    customPathOpen: Boolean,
+    onToggleCustomPath: () -> Unit,
+    onSetWorkDir: (String) -> Unit,
+    onChangeCodename: (String) -> Unit,
+    onToggleBundledScript: (Boolean) -> Unit,
+    onPickSingle: (AttachmentManager.Slot) -> Unit,
+    onPickMultiple: (AttachmentManager.Slot) -> Unit
+) {
+    SectionCard(
+        title = "Workspace & Input Files",
+        subtitle = options.workDir,
+        trailing = {
+            TextButton(onClick = onToggleCustomPath) {
+                Text(if (customPathOpen) "Done" else "Custom Path")
+            }
+        }
+    ) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BuildOptions.WORK_DIR_PRESETS.forEach { preset ->
+                FilterChip(
+                    selected = options.workDir == preset,
+                    onClick = { onSetWorkDir(preset) },
+                    label = { Text(preset.removePrefix("/sdcard/")) }
+                )
+            }
+        }
+
+        if (customPathOpen) {
+            var draft by remember(options.workDir) { mutableStateOf(options.workDir) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text("Workspace directory") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(onClick = { onSetWorkDir(draft) }) { Text("Set") }
+            }
+        }
+
+        OutlinedTextField(
+            value = options.deviceCodename,
+            onValueChange = onChangeCodename,
+            label = { Text("Device codename (eqe, ctwo, fogos… or blank for auto)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (importing != null) {
+            StatusBanner("Importing $importing into workspace…", StomoCyan)
+        }
+
+        FileSlotRow(
+            label = "STOMO Base ZIP",
+            value = workspace.baseZip?.let { File(it).name },
+            hint = "*STOMO*BASE*.zip",
+            enabled = importing == null
+        ) { onPickSingle(AttachmentManager.Slot.BASE) }
+
+        FileSlotRow(
+            label = "STOMO Devices ZIP",
+            value = workspace.devicesZip?.let { File(it).name },
+            hint = "*STOMO*DEVICE*.zip",
+            enabled = importing == null
+        ) { onPickSingle(AttachmentManager.Slot.DEVICES) }
+
+        val fwSummary = when {
+            workspace.deviceFolders.isNotEmpty() -> {
+                val matched = workspace.deviceFolders.firstOrNull {
+                    it.name.equals(options.deviceCodename.ifBlank { "stock" }, true)
+                } ?: workspace.deviceFolders.first()
+                "${matched.name}/ (${matched.summary}, ${EnvStatus.human(matched.sizeBytes)})"
+            }
+            workspace.firmwareZips.isNotEmpty() -> File(workspace.firmwareZips.first()).name
+            else -> null
+        }
+        FileSlotRow(
+            label = "Stock Firmware",
+            value = fwSummary,
+            hint = "super.img / sparsechunks, boot, vbmeta, flashfile.xml or firmware .zip",
+            enabled = importing == null
+        ) { onPickMultiple(AttachmentManager.Slot.FIRMWARE) }
+
+        FileSlotRow(
+            label = "Windows Platform Tools (optional)",
+            value = workspace.platformToolsZip?.let { File(it).name },
+            hint = "platform-tools-latest-windows.zip",
+            enabled = importing == null
+        ) { onPickSingle(AttachmentManager.Slot.PTOOLS) }
+
+        HorizontalDivider(color = StomoBorder)
+        ToggleRow(
+            label = "Use bundled build_stomo.sh (sha256 $bundledHash)",
+            subtitle = if (options.useBundledScript) "Bundled in app" else "Using workspace build_stomo.sh",
+            value = options.useBundledScript && bundledScript,
+            onChange = onToggleBundledScript
+        )
+        if (!options.useBundledScript || !bundledScript) {
+            FileSlotRow(
+                label = "Custom build_stomo.sh",
+                value = if (workspace.scriptInFolder) "build_stomo.sh in workspace" else null,
+                hint = "Pick custom build_stomo.sh",
+                enabled = importing == null
+            ) { onPickSingle(AttachmentManager.Slot.SCRIPT) }
+        }
+    }
+}
+
+@Composable
+private fun FileSlotRow(
+    label: String,
+    value: String?,
+    hint: String,
+    enabled: Boolean,
+    onPick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(
+                text = value ?: "Missing — $hint",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (value != null) StomoGreen else StomoRed,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        OutlinedButton(
+            onClick = onPick,
+            enabled = enabled,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Pick", fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun OutputsCard(
+    buildState: BuildState,
+    outputs: List<OutputArtifact>,
+    onDismissOutcome: () -> Unit,
+    onShare: (String) -> Unit,
+    onCopyToDownloads: (String) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    SectionCard(
+        title = "Built ROMs & Output",
+        subtitle = if (outputs.isEmpty()) "No STOMO_OUTPUT_* folders yet" else "${outputs.size} output(s) found"
+    ) {
+        when (val outcome = buildState.outcome) {
+            is BuildOutcome.Success -> {
+                StatusBanner(
+                    "Build finished in ${formatDuration(outcome.elapsedMs)}! " +
+                        (outcome.zipPath?.let { File(it).name } ?: outcome.outputDir ?: ""),
+                    StomoGreen
+                )
+                TextButton(onClick = onDismissOutcome) { Text("Dismiss status") }
+            }
+            is BuildOutcome.Failed -> {
+                StatusBanner("Build failed (exit ${outcome.exitCode}): ${outcome.reason}", StomoRed)
+                TextButton(onClick = onDismissOutcome) { Text("Dismiss") }
+            }
+            is BuildOutcome.Cancelled -> {
+                StatusBanner("Build cancelled after ${formatDuration(outcome.elapsedMs)}.", StomoAmber)
+                TextButton(onClick = onDismissOutcome) { Text("Dismiss") }
+            }
+            null -> {}
+        }
+
+        outputs.forEach { out ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                color = StomoSurfaceAlt,
+                border = BorderStroke(1.dp, StomoBorder)
+            ) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(out.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${out.zipPath ?: out.dirPath} · ${EnvStatus.human(out.sizeBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (out.zipPath != null) {
+                            Button(
+                                onClick = { onCopyToDownloads(out.zipPath) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) { Text("Save to Downloads", fontSize = 12.sp) }
+                            OutlinedButton(
+                                onClick = { onShare(out.zipPath) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Share", fontSize = 12.sp)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { onDelete(out.dirPath) },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = StomoRed),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StickyBuildBar(
+    buildState: BuildState,
+    blocker: String?,
+    importing: String?,
+    elapsedMs: Long,
+    onStartBuild: () -> Unit,
+    onCancelBuild: () -> Unit
+) {
+    Surface(
+        color = StomoSurface,
+        border = BorderStroke(1.dp, StomoBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (!buildState.isRunning && blocker != null) {
+                Text(
+                    "Blocked: $blocker",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StomoAmber,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (buildState.isRunning) {
+                Button(
+                    onClick = onCancelBuild,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = StomoRed, contentColor = Color.White),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("CANCEL BUILD (${formatDuration(elapsedMs)})", fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Button(
+                    onClick = onStartBuild,
+                    enabled = blocker == null && importing == null,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("BUILD STOMO OS ROM", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+private fun formatDuration(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return "%02d:%02d".format(mins, secs)
 }

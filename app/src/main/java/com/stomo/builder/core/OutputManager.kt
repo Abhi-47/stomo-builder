@@ -37,17 +37,22 @@ object OutputManager {
     fun copyToDownloads(path: String, shell: RootShell): Result<String> = runCatching {
         val src = File(path)
         val dest = File("/sdcard/Download", src.name)
-        src.copyTo(dest, overwrite = true)
+        val direct = runCatching { src.copyTo(dest, overwrite = true); true }.getOrDefault(false)
+        if (!direct) {
+            val res = shell.exec("cp -f ${ArgBuilder.quote(src.absolutePath)} ${ArgBuilder.quote(dest.absolutePath)}", 120_000)
+            if (res.exitCode != 0) throw IllegalStateException(res.output.ifBlank { "cp failed (${res.exitCode})" })
+        }
         dest.absolutePath
     }
 
     fun deleteOutput(dir: String, shell: RootShell): Boolean = runCatching {
-        File(dir).deleteRecursively()
+        val f = File(dir)
+        if (f.deleteRecursively()) true
+        else shell.exec("rm -rf ${ArgBuilder.quote(dir)}", 60_000).exitCode == 0 && !File(dir).exists()
     }.getOrDefault(false)
 
-    fun cleanWorkTree(shell: RootShell): String = runCatching {
-        val f = File("/data/DNA")
-        if (f.exists()) f.deleteRecursively()
-        "cleaned"
-    }.getOrDefault("0")
+    fun cleanWorkTree(shell: RootShell): String {
+        val res = shell.exec("rm -rf /data/DNA /data/local/STOMO_BASE /data/local/tmp/stomo_* && echo OK", 60_000)
+        return if (res.output.contains("OK")) "cleaned" else "exit ${res.exitCode}"
+    }
 }

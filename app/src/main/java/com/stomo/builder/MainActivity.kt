@@ -2,11 +2,13 @@ package com.stomo.builder
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,7 +46,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
         setContent {
             StomoTheme {
                 BuildScreen(
@@ -61,7 +66,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); vm.refreshEnvironment() }
+    override fun onResume() {
+        super.onResume()
+        vm.refreshEnvironment()
+        vm.scanWorkspace()
+    }
 
     private fun openAllFilesSettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -78,7 +87,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestTermuxPermission() {
-        // Dangerous-level permission declared by Termux; prompts like a runtime permission.
         termuxPermissionLauncher.launch(TermuxRunner.PERMISSION)
     }
 

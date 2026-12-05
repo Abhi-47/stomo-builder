@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 data class BuildState(
     val isRunning: Boolean = false,
     val phase: String = "",
+    val startedAtMs: Long = 0L,
     val progress: BuildProgress? = null,
     val outcome: BuildOutcome? = null,
     val logFilePath: String? = null
@@ -18,9 +19,15 @@ object BuildController {
 
     var engine: BuildEngine? = null
     val log = LogBuffer()
+    val termux = IntegratedTermux(log)
 
     fun markStarted(logPath: String?) {
-        _state.value = BuildState(isRunning = true, phase = "RUNNING", logFilePath = logPath)
+        _state.value = BuildState(
+            isRunning = true,
+            phase = "RUNNING",
+            startedAtMs = System.currentTimeMillis(),
+            logFilePath = logPath
+        )
     }
 
     fun updateProgress(p: BuildProgress) {
