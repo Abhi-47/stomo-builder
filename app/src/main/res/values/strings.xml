@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">STOMO Builder</string>
+    <string name="channel_build_name">Build progress</string>
+    <string name="channel_build_desc">Shows STOMO OS build progress</string>
+</resources>
