@@ -26,7 +26,7 @@ android {
     }
 
     // Keep build_stomo.sh and bundled termux runtime compressed cleanly without double-compression.
-    androidResources { noCompress += listOf("sh", "gz") }
+    androidResources { noCompress += listOf("sh", "tgz") }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

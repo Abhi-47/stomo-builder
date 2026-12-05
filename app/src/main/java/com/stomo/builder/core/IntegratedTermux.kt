@@ -63,7 +63,7 @@ class IntegratedTermux(private val log: LogBuffer) {
                     RootShell.termuxEnvPrefix() +
                     "export TERM=xterm-256color; export FORCE_COLOR=1; " +
                     "cd ${ArgBuilder.quote(workDir)} 2>/dev/null || cd /sdcard; " +
-                    "exec ${RootShell.TERMUX_BASH} --norc --noprofile -i; " +
+                    "exec ${RootShell.TERMUX_BASH} --norc --noprofile; " +
                 "else " +
                     "cd ${ArgBuilder.quote(workDir)} 2>/dev/null || cd /sdcard; " +
                     "exec /system/bin/sh; " +
@@ -153,7 +153,7 @@ class IntegratedTermux(private val log: LogBuffer) {
                 RootShell.termuxEnvPrefix() +
                 "export TERM=xterm-256color; export FORCE_COLOR=1; " +
                 "cd ${ArgBuilder.quote(workDir)} 2>/dev/null || cd /sdcard; " +
-                "exec ${RootShell.TERMUX_BASH} --norc --noprofile -i; " +
+                "exec ${RootShell.TERMUX_BASH} --norc --noprofile; " +
             "else " +
                 "cd ${ArgBuilder.quote(workDir)} 2>/dev/null || cd /sdcard; " +
                 "exec /system/bin/sh; " +

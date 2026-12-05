@@ -141,7 +141,7 @@ jobs:
                       if not os.path.islink(fp):
                           os.chmod(fp, 0o755)
 
-          out_tar = "app/src/main/assets/termux_aarch64.tar.gz"
+          out_tar = "app/src/main/assets/termux_aarch64.tgz"
           subprocess.run(["tar", "-czf", out_tar, "-C", usr, "."], check=True)
           print(f"Created {out_tar}: {os.path.getsize(out_tar) / (1024*1024):.1f} MB")
           PYEOF

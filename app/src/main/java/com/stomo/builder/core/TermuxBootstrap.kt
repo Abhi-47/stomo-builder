@@ -16,7 +16,7 @@ import java.util.zip.ZipInputStream
  */
 object TermuxBootstrap {
 
-    private const val BUNDLED_AARCH64_ASSET = "termux_aarch64.tar.gz"
+    private const val BUNDLED_AARCH64_ASSET = "termux_aarch64.tgz"
 
     private fun abiToTermuxArch(): String = when (Build.SUPPORTED_ABIS.firstOrNull()) {
         "arm64-v8a" -> "aarch64"
