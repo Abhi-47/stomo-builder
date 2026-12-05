@@ -741,152 +741,185 @@ private fun WorkspaceAndFilesCard(
     onClearSlot: (AttachmentManager.Slot) -> Unit
 ) {
     val extra = LocalStomoColors.current
+    var extrasOpen by remember { mutableStateOf(false) }
+    val pickedCount = listOf(workspace.baseZip, workspace.devicesZip, workspace.firmwarePath).count { it != null }
+
     SectionCard(
-        title = "Input Files & Output Folder",
-        subtitle = "Output: ${options.workDir}",
+        title = "ROM Files",
+        subtitle = if (pickedCount == 3) "All 3 inputs selected" else "$pickedCount / 3 selected",
         trailing = {
-            Row {
-                IconButton(onClick = onPickWorkspaceFolder, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = "Browse output folder", tint = MaterialTheme.colorScheme.primary)
-                }
-                TextButton(onClick = onToggleCustomPath) {
-                    Text(if (customPathOpen) "Done" else "Edit")
-                }
-            }
+            StatusPill(
+                label = if (pickedCount == 3) "3/3 Ready" else "$pickedCount/3",
+                level = if (pickedCount == 3) CheckLevel.OK else CheckLevel.WARN
+            )
         }
     ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            BuildOptions.WORK_DIR_PRESETS.forEach { preset ->
-                FilterChip(
-                    selected = options.workDir == preset,
-                    onClick = { onSetWorkDir(preset) },
-                    label = { Text(preset.removePrefix("/sdcard/")) }
-                )
-            }
-        }
-
-        if (customPathOpen) {
-            var draft by remember(options.workDir) { mutableStateOf(options.workDir) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    label = { Text("Output directory") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                Button(onClick = { onSetWorkDir(draft) }) { Text("Set") }
-            }
-        }
-
-        OutlinedTextField(
-            value = options.deviceCodename,
-            onValueChange = onChangeCodename,
-            label = { Text("Device codename (eqe, ctwo, fogos… or blank for auto)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-
         if (importing != null) {
-            StatusBanner("Importing $importing…", MaterialTheme.colorScheme.primary)
+            StatusBanner("Loading $importing…", MaterialTheme.colorScheme.primary)
         }
 
         FileSlotRow(
-            label = "STOMO Base ZIP",
+            label = "1. STOMO Base ZIP",
             value = workspace.baseZip?.let { File(it).name },
-            hint = "Tap to select *STOMO*BASE*.zip",
+            hint = "Tap to select STOMO_BASE.zip",
             enabled = importing == null,
             onClear = workspace.baseZip?.let { { onClearSlot(AttachmentManager.Slot.BASE) } }
         ) { onPickSingle(AttachmentManager.Slot.BASE) }
 
         FileSlotRow(
-            label = "STOMO Devices ZIP",
+            label = "2. STOMO Devices ZIP",
             value = workspace.devicesZip?.let { File(it).name },
-            hint = "Tap to select *STOMO*DEVICE*.zip",
+            hint = "Tap to select STOMO_DEVICES.zip",
             enabled = importing == null,
             onClear = workspace.devicesZip?.let { { onClearSlot(AttachmentManager.Slot.DEVICES) } }
         ) { onPickSingle(AttachmentManager.Slot.DEVICES) }
 
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Stock Firmware", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text(
-                        text = workspace.firmwareSummary ?: "Not selected — choose firmware folder or files",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (workspace.firmwareSummary != null) extra.success else MaterialTheme.colorScheme.error,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("3. Stock Firmware", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                    text = workspace.firmwareSummary ?: "Select firmware folder or .zip/.img",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (workspace.firmwareSummary != null) extra.success else MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (workspace.firmwarePath != null) {
                     IconButton(onClick = { onClearSlot(AttachmentManager.Slot.FIRMWARE) }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear firmware", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(16.dp))
                     }
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onPickFirmwareFolder,
-                    enabled = importing == null,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    onClick = { if (importing == null) onPickFirmwareFolder() }
                 ) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Pick Folder", fontSize = 12.sp)
+                    Text("Folder", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
                 }
-                OutlinedButton(
-                    onClick = { onPickMultiple(AttachmentManager.Slot.FIRMWARE) },
-                    enabled = importing == null,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    onClick = { if (importing == null) onPickMultiple(AttachmentManager.Slot.FIRMWARE) }
                 ) {
-                    Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Pick Files", fontSize = 12.sp)
+                    Text("Files", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
                 }
             }
         }
 
-        FileSlotRow(
-            label = "Windows Platform Tools (optional)",
-            value = workspace.platformToolsZip?.let { File(it).name },
-            hint = "Optional: platform-tools-latest-windows.zip",
-            enabled = importing == null,
-            optional = true,
-            onClear = workspace.platformToolsZip?.let { { onClearSlot(AttachmentManager.Slot.PTOOLS) } }
-        ) { onPickSingle(AttachmentManager.Slot.PTOOLS) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { extrasOpen = !extrasOpen }
+                .padding(vertical = 4.dp, horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "Optional: Output (${options.workDir.removePrefix("/sdcard/")}) · Codename · Tools",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Icon(
+                if (extrasOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-        ToggleRow(
-            label = "Use bundled build_stomo.sh ($bundledHash)",
-            subtitle = if (options.useBundledScript) "Bundled inside APK" else "Using custom build_stomo.sh",
-            value = options.useBundledScript && bundledScript,
-            onChange = onToggleBundledScript
-        )
-        if (!options.useBundledScript || !bundledScript) {
-            FileSlotRow(
-                label = "Custom build_stomo.sh",
-                value = workspace.scriptPath?.let { File(it).name },
-                hint = "Tap to select build_stomo.sh",
-                enabled = importing == null,
-                onClear = workspace.scriptPath?.let { { onClearSlot(AttachmentManager.Slot.SCRIPT) } }
-            ) { onPickSingle(AttachmentManager.Slot.SCRIPT) }
+        AnimatedVisibility(visible = extrasOpen) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = options.deviceCodename,
+                    onValueChange = onChangeCodename,
+                    label = { Text("Device codename (blank = auto-detect)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Output: ${options.workDir}", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onPickWorkspaceFolder, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = "Browse output", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    TextButton(onClick = onToggleCustomPath) { Text(if (customPathOpen) "Done" else "Edit") }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    BuildOptions.WORK_DIR_PRESETS.forEach { preset ->
+                        FilterChip(
+                            selected = options.workDir == preset,
+                            onClick = { onSetWorkDir(preset) },
+                            label = { Text(preset.removePrefix("/sdcard/")) }
+                        )
+                    }
+                }
+
+                if (customPathOpen) {
+                    var draft by remember(options.workDir) { mutableStateOf(options.workDir) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            label = { Text("Output directory") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(onClick = { onSetWorkDir(draft) }) { Text("Set") }
+                    }
+                }
+
+                FileSlotRow(
+                    label = "Windows Platform Tools (optional)",
+                    value = workspace.platformToolsZip?.let { File(it).name },
+                    hint = "platform-tools-latest-windows.zip",
+                    enabled = importing == null,
+                    optional = true,
+                    onClear = workspace.platformToolsZip?.let { { onClearSlot(AttachmentManager.Slot.PTOOLS) } }
+                ) { onPickSingle(AttachmentManager.Slot.PTOOLS) }
+
+                ToggleRow(
+                    label = "Use bundled build_stomo.sh ($bundledHash)",
+                    subtitle = if (options.useBundledScript) "Bundled inside APK" else "Using custom build_stomo.sh",
+                    value = options.useBundledScript && bundledScript,
+                    onChange = onToggleBundledScript
+                )
+                if (!options.useBundledScript || !bundledScript) {
+                    FileSlotRow(
+                        label = "Custom build_stomo.sh",
+                        value = workspace.scriptPath?.let { File(it).name },
+                        hint = "Tap to select build_stomo.sh",
+                        enabled = importing == null,
+                        onClear = workspace.scriptPath?.let { { onClearSlot(AttachmentManager.Slot.SCRIPT) } }
+                    ) { onPickSingle(AttachmentManager.Slot.SCRIPT) }
+                }
+            }
         }
     }
 }

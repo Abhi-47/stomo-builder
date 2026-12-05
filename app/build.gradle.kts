@@ -25,8 +25,8 @@ android {
         }
     }
 
-    // Keep build_stomo.sh byte-identical so its checksum never changes.
-    androidResources { noCompress += "sh" }
+    // Keep build_stomo.sh and bundled termux runtime compressed cleanly without double-compression.
+    androidResources { noCompress += listOf("sh", "gz") }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

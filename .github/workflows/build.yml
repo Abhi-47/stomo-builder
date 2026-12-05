@@ -30,6 +30,122 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
+      - name: Bundle offline Termux aarch64 runtime (bash + python + unzip)
+        run: |
+          python3 - << 'PYEOF'
+          import os, re, shutil, subprocess, urllib.request, zipfile
+
+          REPO = "https://packages.termux.dev/apt/termux-main"
+          PKG_INDEX_URL = f"{REPO}/dists/stable/main/binary-aarch64/Packages"
+          BOOT_URL = "https://github.com/termux/termux-packages/releases/latest/download/bootstrap-aarch64.zip"
+
+          work = "/tmp/termux_bundle"
+          shutil.rmtree(work, ignore_errors=True)
+          os.makedirs(work, exist_ok=True)
+          stage_root = os.path.join(work, "root")
+          usr = os.path.join(stage_root, "data/data/com.termux/files/usr")
+          os.makedirs(usr, exist_ok=True)
+
+          boot_zip = os.path.join(work, "bootstrap-aarch64.zip")
+          print("Downloading bootstrap-aarch64.zip...")
+          urllib.request.urlretrieve(BOOT_URL, boot_zip)
+
+          symlinks = []
+          with zipfile.ZipFile(boot_zip) as zf:
+              for info in zf.infolist():
+                  if info.filename == "SYMLINKS.txt":
+                      for line in zf.read(info).decode("utf-8").splitlines():
+                          if "←" in line:
+                              t, l = line.split("←", 1)
+                              symlinks.append((t, l))
+                  else:
+                      zf.extract(info, usr)
+          for target, link in symlinks:
+              dst = os.path.join(usr, link.lstrip("./"))
+              os.makedirs(os.path.dirname(dst), exist_ok=True)
+              if os.path.lexists(dst):
+                  os.unlink(dst)
+              os.symlink(target, dst)
+
+          installed = set()
+          status_path = os.path.join(usr, "var/lib/dpkg/status")
+          if os.path.isfile(status_path):
+              for block in open(status_path, encoding="utf-8", errors="ignore").read().split("\n\n"):
+                  m = re.search(r"^Package:\s*(\S+)", block, re.M)
+                  if m:
+                      installed.add(m.group(1))
+                  pm = re.search(r"^Provides:\s*(.+)", block, re.M)
+                  if pm:
+                      for p in pm.group(1).split(","):
+                          installed.add(p.strip().split()[0])
+
+          print("Fetching Termux Packages index...")
+          idx_txt = urllib.request.urlopen(PKG_INDEX_URL).read().decode("utf-8", errors="ignore")
+          pkgs = {}
+          provides = {}
+          for block in idx_txt.split("\n\n"):
+              if not block.strip():
+                  continue
+              d = {}
+              for line in block.splitlines():
+                  if ":" in line and not line[0].isspace():
+                      k, v = line.split(":", 1)
+                      d[k.strip()] = v.strip()
+              name = d.get("Package")
+              if name:
+                  pkgs[name] = d
+                  for p in d.get("Provides", "").split(","):
+                      pn = p.strip().split()[0] if p.strip() else ""
+                      if pn:
+                          provides.setdefault(pn, name)
+
+          needed = []
+          seen = set()
+          def resolve(pkg_name):
+              pkg_name = provides.get(pkg_name, pkg_name)
+              if pkg_name in installed or pkg_name in seen or pkg_name not in pkgs:
+                  return
+              seen.add(pkg_name)
+              deps = pkgs[pkg_name].get("Depends", "")
+              for group in deps.split(","):
+                  alts = [a.strip().split()[0] for a in group.split("|") if a.strip()]
+                  if not alts:
+                      continue
+                  if any(a in installed or provides.get(a, a) in installed for a in alts):
+                      continue
+                  for a in alts:
+                      cand = provides.get(a, a)
+                      if cand in pkgs:
+                          resolve(cand)
+                          break
+              needed.append(pkg_name)
+
+          for root_pkg in ["python", "unzip", "zip"]:
+              resolve(root_pkg)
+
+          print("Installing offline packages into bundle:", needed)
+          for pkg_name in needed:
+              rel_url = pkgs[pkg_name]["Filename"]
+              deb_path = os.path.join(work, os.path.basename(rel_url))
+              urllib.request.urlretrieve(f"{REPO}/{rel_url}", deb_path)
+              subprocess.run(["dpkg-deb", "-x", deb_path, stage_root], check=True)
+
+          for root, dirs, files in os.walk(usr):
+              for d in list(dirs):
+                  if d in ("__pycache__", "doc", "man", "info", "include", "gtk-doc"):
+                      shutil.rmtree(os.path.join(root, d), ignore_errors=True)
+                      dirs.remove(d)
+              if os.path.basename(root) in ("bin", "libexec", "apt", "methods"):
+                  for f in files:
+                      fp = os.path.join(root, f)
+                      if not os.path.islink(fp):
+                          os.chmod(fp, 0o755)
+
+          out_tar = "app/src/main/assets/termux_aarch64.tar.gz"
+          subprocess.run(["tar", "-czf", out_tar, "-C", usr, "."], check=True)
+          print(f"Created {out_tar}: {os.path.getsize(out_tar) / (1024*1024):.1f} MB")
+          PYEOF
+
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
