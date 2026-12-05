@@ -30,12 +30,17 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
@@ -75,6 +80,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stomo.builder.core.AnsiParser
 import com.stomo.builder.core.AttachmentManager
@@ -130,6 +137,7 @@ fun BuildScreen(
     }
 
     var terminalExpanded by remember { mutableStateOf(false) }
+    var terminalFullscreen by remember { mutableStateOf(false) }
     var optionsExpanded by remember { mutableStateOf(false) }
     var featuresExpanded by remember { mutableStateOf(false) }
     var utilsExpanded by remember { mutableStateOf(false) }
@@ -137,6 +145,20 @@ fun BuildScreen(
     var envDetailsOpen by remember { mutableStateOf(false) }
 
     val blocker = vm.buildBlockerReason(env, workspace, buildState)
+
+    if (terminalFullscreen) {
+        FullscreenTerminalDialog(
+            logLines = logLines,
+            buildState = buildState,
+            busy = termuxBusy,
+            elapsedMs = if (buildState.isRunning && buildState.startedAtMs > 0) nowMs - buildState.startedAtMs else 0L,
+            onDismiss = { terminalFullscreen = false },
+            onSendCommand = { vm.sendTerminalCommand(it) },
+            onClear = { vm.clearTerminal() },
+            onShareLog = { vm.shareLog() },
+            onCancelBuild = { vm.cancelBuild() }
+        )
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -148,6 +170,7 @@ fun BuildScreen(
                 buildState = buildState,
                 blocker = blocker,
                 busy = busy || termuxBusy,
+                onCycleTheme = { vm.cycleThemeMode() },
                 onRefresh = { vm.scanWorkspace(); vm.refreshEnvironment() }
             )
         },
@@ -194,6 +217,7 @@ fun BuildScreen(
                     expanded = terminalExpanded,
                     elapsedMs = if (buildState.isRunning && buildState.startedAtMs > 0) nowMs - buildState.startedAtMs else 0L,
                     onToggleExpand = { terminalExpanded = !terminalExpanded },
+                    onOpenFullscreen = { terminalFullscreen = true },
                     onSendCommand = { vm.sendTerminalCommand(it) },
                     onRestart = { vm.restartTerminal() },
                     onClear = { vm.clearTerminal() },
@@ -377,6 +401,7 @@ private fun TopHeaderBar(
     buildState: BuildState,
     blocker: String?,
     busy: Boolean,
+    onCycleTheme: () -> Unit,
     onRefresh: () -> Unit
 ) {
     Surface(
@@ -410,6 +435,12 @@ private fun TopHeaderBar(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
+                        "by Ak-47 (Abhi-47)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
                         "A${options.androidVersion} · ${options.deviceCodename.ifBlank { "auto" }} · /data ${EnvStatus.human(env.dataFreeBytes)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -423,6 +454,14 @@ private fun TopHeaderBar(
                     else -> "SETUP" to CheckLevel.FAIL
                 }
                 StatusPill(badgeLabel, level)
+                IconButton(onClick = onCycleTheme) {
+                    val themeIcon = when (options.themeMode) {
+                        "dark" -> Icons.Default.DarkMode
+                        "light" -> Icons.Default.LightMode
+                        else -> Icons.Default.BrightnessAuto
+                    }
+                    Icon(themeIcon, contentDescription = "Switch theme", tint = MaterialTheme.colorScheme.primary)
+                }
                 IconButton(onClick = onRefresh, enabled = !busy) {
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = MaterialTheme.colorScheme.primary)
                 }
@@ -522,6 +561,7 @@ private fun IntegratedTermuxCard(
     expanded: Boolean,
     elapsedMs: Long,
     onToggleExpand: () -> Unit,
+    onOpenFullscreen: () -> Unit,
     onSendCommand: (String) -> Unit,
     onRestart: () -> Unit,
     onClear: () -> Unit,
@@ -559,6 +599,9 @@ private fun IntegratedTermuxCard(
                         .clip(CircleShape)
                         .background(if (connected || buildState.isRunning) extra.success else extra.warning)
                 )
+                IconButton(onClick = onOpenFullscreen, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Fullscreen, contentDescription = "Fullscreen terminal")
+                }
                 IconButton(onClick = onToggleExpand, modifier = Modifier.size(32.dp)) {
                     Icon(
                         if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
@@ -1128,4 +1171,157 @@ private fun formatDuration(ms: Long): String {
     val mins = totalSec / 60L
     val secs = totalSec % 60L
     return "%02d:%02d".format(mins, secs)
+}
+
+@Composable
+private fun FullscreenTerminalDialog(
+    logLines: List<LogLine>,
+    buildState: BuildState,
+    busy: Boolean,
+    elapsedMs: Long,
+    onDismiss: () -> Unit,
+    onSendCommand: (String) -> Unit,
+    onClear: () -> Unit,
+    onShareLog: () -> Unit,
+    onCancelBuild: () -> Unit
+) {
+    val extra = LocalStomoColors.current
+    var cmdInput by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(logLines.size) {
+        if (logLines.isNotEmpty()) listState.scrollToItem(logLines.lastIndex)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = extra.terminalBg
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(extra.terminalHeaderBg)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "root@stomo — termux/bash",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFE2E8F0)
+                        )
+                        if (buildState.isRunning) {
+                            val p = buildState.progress
+                            val stepStr = if (p != null && p.step > 0) "Step ${p.step}/${p.totalSteps}" else "Running"
+                            Text(
+                                "$stepStr · ${formatDuration(elapsedMs)} · ${p?.phase.orEmpty()}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = Color(0xFF22D3EE),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (buildState.isRunning) {
+                            TextButton(onClick = onCancelBuild) {
+                                Text("CANCEL", color = Color(0xFFF87171), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                        IconButton(onClick = onClear) {
+                            Icon(Icons.Default.ClearAll, contentDescription = "Clear", tint = Color(0xFF94A3B8))
+                        }
+                        IconButton(onClick = onShareLog) {
+                            Icon(Icons.Default.Share, contentDescription = "Share log", tint = Color(0xFF94A3B8))
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Default.FullscreenExit, contentDescription = "Exit fullscreen", tint = Color(0xFF22D3EE))
+                        }
+                    }
+                }
+
+                if (buildState.isRunning || busy) {
+                    val frac = buildState.progress?.fraction
+                    if (frac == null) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Color(0xFF22D3EE))
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { frac.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color(0xFF22D3EE)
+                        )
+                    }
+                }
+
+                Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        items(logLines) { line ->
+                            val rendered = remember(line.raw) { AnsiParser.toAnnotatedString(line.raw) }
+                            Text(
+                                text = rendered,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(extra.terminalHeaderBg)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = cmdInput,
+                        onValueChange = { cmdInput = it },
+                        placeholder = { Text("$ enter shell command…", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Color(0xFF64748B)) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, color = Color(0xFFE2E8F0)),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = {
+                            if (cmdInput.isNotBlank()) {
+                                onSendCommand(cmdInput)
+                                cmdInput = ""
+                            }
+                        }),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (cmdInput.isNotBlank()) {
+                                onSendCommand(cmdInput)
+                                cmdInput = ""
+                            }
+                        },
+                        enabled = cmdInput.isNotBlank() && !busy
+                    ) {
+                        Icon(Icons.Default.Send, contentDescription = "Run", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
 }

@@ -33,6 +33,7 @@ data class BuildOptions(
     val useBundledScript: Boolean = true,
     val externalTermux: Boolean = false,
     val termuxBackground: Boolean = false,
+    val themeMode: String = "system",
     // Explicit user-selected paths (no auto-selecting random folders/files)
     val selectedBaseZip: String = "",
     val selectedDevicesZip: String = "",

@@ -99,6 +99,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun enableAllFeatures() = update { it.copy(disabledFeatures = emptySet()) }
 
+    fun cycleThemeMode() {
+        val next = when (_options.value.themeMode) {
+            "system" -> "dark"
+            "dark" -> "light"
+            else -> "system"
+        }
+        update { it.copy(themeMode = next) }
+        val label = when (next) {
+            "dark" -> "Dark"
+            "light" -> "Light"
+            else -> "System Auto"
+        }
+        viewModelScope.launch { _toast.emit("Theme: $label") }
+    }
+
     fun scanWorkspace() {
         viewModelScope.launch {
             _workspace.value = WorkspaceScanner.buildFromSelections(_options.value)

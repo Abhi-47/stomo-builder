@@ -2,15 +2,21 @@ package com.stomo.builder
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stomo.builder.core.AttachmentManager
 import com.stomo.builder.core.TermuxRunner
 import com.stomo.builder.ui.BuildScreen
@@ -58,7 +64,19 @@ class MainActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         setContent {
-            StomoTheme {
+            val options by vm.options.collectAsStateWithLifecycle()
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = when (options.themeMode) {
+                "dark" -> true
+                "light" -> false
+                else -> systemDark
+            }
+            LaunchedEffect(darkTheme) {
+                val style = if (darkTheme) SystemBarStyle.dark(Color.TRANSPARENT)
+                else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            StomoTheme(darkTheme = darkTheme) {
                 BuildScreen(
                     vm = vm,
                     onRequestAllFiles = ::openAllFilesSettings,
