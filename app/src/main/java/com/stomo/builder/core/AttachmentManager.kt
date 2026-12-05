@@ -14,7 +14,8 @@ object AttachmentManager {
         BASE("STOMO Base zip", null),
         DEVICES("STOMO Devices zip", null),
         PTOOLS("Windows platform-tools zip", null),
-        FIRMWARE("Device firmware files", null)
+        FIRMWARE("Device firmware files", null),
+        SCRIPT("build_stomo.sh", "build_stomo.sh")
     }
 
     private fun displayName(context: Context, uri: Uri): String {

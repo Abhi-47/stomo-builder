@@ -31,6 +31,12 @@ class LogTailer(
         var pos = 0L
         var carry = ""
 
+        fun emit(line: String) {
+            val idx = line.indexOf(EXIT_MARKER)
+            if (idx >= 0) return // marker line is not shown as output
+            onLine(line)
+        }
+
         fun drain() {
             if (!liveLog.exists()) return
             RandomAccessFile(liveLog, "r").use { raf ->
@@ -47,12 +53,6 @@ class LogTailer(
                 carry = parts.last()
                 for (i in 0 until parts.size - 1) emit(parts[i])
             }
-        }
-
-        fun emit(line: String) {
-            val idx = line.indexOf(EXIT_MARKER)
-            if (idx >= 0) return // marker line is not shown as output
-            onLine(line)
         }
 
         while (true) {
