@@ -127,7 +127,7 @@ class IntegratedTermux(private val log: LogBuffer) {
                 if [ -z "${'$'}TUID" ]; then
                     echo "[ERROR] Termux directory not found at ${RootShell.TERMUX_PREFIX}"
                 else
-                    su "${'$'}TUID" -s ${RootShell.TERMUX_BASH} -c "export PREFIX=${RootShell.TERMUX_PREFIX} HOME=${RootShell.TERMUX_HOME} PATH=${RootShell.TERMUX_BIN}:\$PATH LD_LIBRARY_PATH=${RootShell.TERMUX_LIB} TMPDIR=${RootShell.TERMUX_PREFIX}/tmp; pkg update -y && pkg install -y python unzip" 2>&1
+                    su "${'$'}TUID" -s ${RootShell.TERMUX_BASH} -c "export PREFIX=${RootShell.TERMUX_PREFIX} HOME=${RootShell.TERMUX_HOME} PATH=${RootShell.TERMUX_BIN}:${'$'}PATH LD_LIBRARY_PATH=${RootShell.TERMUX_LIB} TMPDIR=${RootShell.TERMUX_PREFIX}/tmp; pkg update -y && pkg install -y python unzip" 2>&1
                 fi
             """.trimIndent()
             runOneShot(cmd, workDir)
