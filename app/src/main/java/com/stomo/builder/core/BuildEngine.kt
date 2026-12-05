@@ -72,8 +72,18 @@ class BuildEngine(
             }
 
             log.app("Preparing script in ${options.workDir}…")
-            val scriptPath = ScriptInstaller.install(context, options.workDir, options.useBundledScript, shell)
-                .getOrElse { return@withContext BuildOutcome.Failed(-3, it.message ?: "Script install failed", elapsed()) }
+            val scriptPath = if (!options.useBundledScript && options.selectedScriptPath.isNotBlank() && File(options.selectedScriptPath).isFile) {
+                val dst = File(options.workDir, "build_stomo.sh")
+                runCatching {
+                    val txt = File(options.selectedScriptPath).readText().replace("\r\n", "\n")
+                    dst.writeText(txt)
+                }
+                shell.exec("chmod 755 ${ArgBuilder.quote(dst.absolutePath)}", 10_000)
+                dst.absolutePath
+            } else {
+                ScriptInstaller.install(context, options.workDir, options.useBundledScript, shell)
+                    .getOrElse { return@withContext BuildOutcome.Failed(-3, it.message ?: "Script install failed", elapsed()) }
+            }
 
             val launch = ArgBuilder.writeLauncher(
                 options.workDir, scriptPath, options, forceColor = !options.externalTermux || !options.termuxBackground
@@ -92,7 +102,7 @@ class BuildEngine(
                 val tailer = LogTailer(File(launch.liveLog), File(launch.exitFile)) { raw -> processLine(raw) }
                 tailer.follow(isCancelled = { cancelled })
             } else {
-                log.app("Starting build inside integrated Termux root shell…")
+                log.app("Starting build inside built-in Termux root shell…")
                 runDirectInApp(launch.launcherPath) { raw -> processLine(raw) }
             }
 
@@ -109,29 +119,46 @@ class BuildEngine(
 
             if (exit != 0) {
                 val reason = when (exit) {
-                    90 -> "Could not cd into ${options.workDir}."
-                    126, 127 -> "Termux bash or python3 not found — tap 'Install Deps' in the terminal."
+                    90 -> "Could not cd into ${ArgBuilder.STAGED_INPUT_DIR}."
+                    126, 127 -> "Termux bash or python3 missing — tap 'Auto-Setup Termux & Deps'."
                     else -> "build_stomo.sh exited with code $exit. Check the [ERROR] line in the terminal."
                 }
                 log.app("FAILED: $reason")
                 return@withContext BuildOutcome.Failed(exit, reason, elapsed())
             }
 
-            var zip = progress.zipPath?.let { File(it) }?.takeIf { it.isFile }
+            // Move STOMO_OUTPUT_* from staged workspace on /data into the user's selected workDir on /sdcard
+            var outDir = progress.outputDir
+            var zipPath = progress.zipPath
+            if (outDir != null && outDir.startsWith(ArgBuilder.STAGED_INPUT_DIR)) {
+                val folderName = File(outDir).name
+                val destDir = File(options.workDir, folderName).absolutePath
+                log.app("Moving output to $destDir…")
+                val mvRes = shell.exec(
+                    "rm -rf ${ArgBuilder.quote(destDir)} && mv ${ArgBuilder.quote(outDir)} ${ArgBuilder.quote(destDir)} && echo OK",
+                    180_000
+                )
+                if (mvRes.output.contains("OK")) {
+                    if (zipPath != null) zipPath = zipPath.replaceFirst(outDir, destDir)
+                    outDir = destDir
+                }
+            }
+
+            var zip = zipPath?.let { File(it) }?.takeIf { it.isFile }
             if (zip == null && !options.skipZip) {
                 zip = WorkspaceScanner.findNewestZip(options.workDir)?.takeIf { it.lastModified() >= started - 60_000 }
             }
-            val outDir = progress.outputDir ?: zip?.parentFile?.absolutePath
-            if (outDir != null) shell.exec(ArgBuilder.fixPermissionsCommand(outDir), 60_000)
+            val finalOutDir = outDir ?: zip?.parentFile?.absolutePath
+            if (finalOutDir != null) shell.exec(ArgBuilder.fixPermissionsCommand(finalOutDir), 60_000)
 
             when {
                 zip != null -> log.app("ZIP ready: ${zip.absolutePath} (${EnvStatus.human(zip.length())})")
-                options.skipZip -> log.app("Finished without ZIP (--skip-zip). Output: ${outDir ?: "unknown"}")
+                options.skipZip -> log.app("Finished without ZIP (--skip-zip). Output: ${finalOutDir ?: "unknown"}")
                 else -> log.app("Finished but no ZIP found in ${options.workDir}/STOMO_OUTPUT_*.")
             }
-            progress = progress.copy(step = progress.totalSteps + 1, zipPath = zip?.absolutePath, outputDir = outDir)
+            progress = progress.copy(step = progress.totalSteps + 1, zipPath = zip?.absolutePath, outputDir = finalOutDir)
             onProgress(progress)
-            BuildOutcome.Success(zip?.absolutePath, outDir, elapsed())
+            BuildOutcome.Success(zip?.absolutePath, finalOutDir, elapsed())
         }
 
     private fun runDirectInApp(launcherPath: String, onLine: (String) -> Unit): Int {

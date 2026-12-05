@@ -32,15 +32,21 @@ data class BuildOptions(
     val extraArgs: String = "",
     val useBundledScript: Boolean = true,
     val externalTermux: Boolean = false,
-    val termuxBackground: Boolean = false
+    val termuxBackground: Boolean = false,
+    // Explicit user-selected paths (no auto-selecting random folders/files)
+    val selectedBaseZip: String = "",
+    val selectedDevicesZip: String = "",
+    val selectedFirmwarePath: String = "",
+    val selectedPtoolsZip: String = "",
+    val selectedScriptPath: String = ""
 ) {
     fun isEnabled(f: Feature): Boolean = f.key !in disabledFeatures
     fun toggle(f: Feature, enabled: Boolean): BuildOptions =
         copy(disabledFeatures = if (enabled) disabledFeatures - f.key else disabledFeatures + f.key)
 
     companion object {
-        const val DEFAULT_WORK_DIR = "/sdcard/Movies"
-        val WORK_DIR_PRESETS = listOf("/sdcard/Movies", "/sdcard/Documents", "/sdcard/Download", "/sdcard/STOMO")
+        const val DEFAULT_WORK_DIR = "/sdcard/Documents"
+        val WORK_DIR_PRESETS = listOf("/sdcard/Documents", "/sdcard/Movies", "/sdcard/Download", "/sdcard/STOMO")
         val ANDROID_TARGETS = listOf(15, 16, 17)
         val LOCALES = listOf("en-US", "pt-BR", "en-GB", "hi-IN", "es-ES", "de-DE")
     }

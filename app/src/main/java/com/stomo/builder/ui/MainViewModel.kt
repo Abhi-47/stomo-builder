@@ -101,12 +101,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun scanWorkspace() {
         viewModelScope.launch {
-            val ws = WorkspaceScanner.scan(_options.value.workDir)
-            _workspace.value = ws
-            val buildable = ws.deviceFolders.filter { it.isBuildable }
-            if (_options.value.deviceCodename.isBlank() && buildable.size == 1 && buildable[0].name != "stock") {
-                update { it.copy(deviceCodename = buildable[0].name) }
-            }
+            _workspace.value = WorkspaceScanner.buildFromSelections(_options.value)
         }
     }
 
@@ -146,10 +141,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun buildBlockerReason(env: EnvStatus, ws: Workspace, st: BuildState): String? {
         if (st.isRunning) return "Build already running"
         env.blockers.firstOrNull()?.let { return it }
-        if (ws.baseZip == null) return "Select STOMO Base zip"
-        if (ws.devicesZip == null) return "Select STOMO Devices zip"
+        if (ws.baseZip == null) return "Select STOMO Base ZIP"
+        if (ws.devicesZip == null) return "Select STOMO Devices ZIP"
         if (!ws.hasFirmware) return "Select Stock Firmware files or folder"
-        if (!bundledScript && !ws.scriptInFolder) return "Select build_stomo.sh"
+        if (!bundledScript && ws.scriptPath == null) return "Select build_stomo.sh"
         return null
     }
 
@@ -188,25 +183,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         BuildController.log.clear()
     }
 
+    fun clearSelection(slot: AttachmentManager.Slot) {
+        update {
+            when (slot) {
+                AttachmentManager.Slot.BASE -> it.copy(selectedBaseZip = "")
+                AttachmentManager.Slot.DEVICES -> it.copy(selectedDevicesZip = "")
+                AttachmentManager.Slot.PTOOLS -> it.copy(selectedPtoolsZip = "")
+                AttachmentManager.Slot.FIRMWARE -> it.copy(selectedFirmwarePath = "")
+                AttachmentManager.Slot.SCRIPT -> it.copy(selectedScriptPath = "", useBundledScript = true)
+            }
+        }
+        scanWorkspace()
+    }
+
     fun importAttachment(slot: AttachmentManager.Slot, uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             _importing.value = slot.display
             val o = _options.value
-            val result = if (slot == AttachmentManager.Slot.FIRMWARE)
-                AttachmentManager.importFirmware(getApplication(), uris, o.workDir, o.deviceCodename) {
+            val result = if (slot == AttachmentManager.Slot.FIRMWARE) {
+                AttachmentManager.selectFirmwareFiles(getApplication(), uris, o.workDir, o.deviceCodename) {
                     _importing.value = it
                 }
-            else
-                AttachmentManager.importToWorkDir(getApplication(), slot, uris, o.workDir) {
+            } else {
+                AttachmentManager.selectSingleFile(getApplication(), slot, uris.first(), o.workDir) {
                     _importing.value = it
                 }
+            }
             _importing.value = null
-            _toast.emit(result.fold(
-                { "Selected ${it.size} file(s): ${File(it.first()).name}" },
-                { "Selection failed: ${it.message}" }
-            ))
-            if (slot == AttachmentManager.Slot.SCRIPT) update { it.copy(useBundledScript = false) }
+            result.fold(
+                { path ->
+                    update {
+                        when (slot) {
+                            AttachmentManager.Slot.BASE -> it.copy(selectedBaseZip = path)
+                            AttachmentManager.Slot.DEVICES -> it.copy(selectedDevicesZip = path)
+                            AttachmentManager.Slot.PTOOLS -> it.copy(selectedPtoolsZip = path)
+                            AttachmentManager.Slot.FIRMWARE -> it.copy(selectedFirmwarePath = path)
+                            AttachmentManager.Slot.SCRIPT -> it.copy(selectedScriptPath = path, useBundledScript = false)
+                        }
+                    }
+                    _toast.emit("Selected: ${File(path).name}")
+                },
+                { _toast.emit("Selection failed: ${it.message}") }
+            )
             scanWorkspace()
         }
     }
@@ -215,16 +234,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _importing.value = "Firmware folder"
             val o = _options.value
-            val result = AttachmentManager.importFirmwareFolder(
+            val result = AttachmentManager.selectFirmwareFolder(
                 getApplication(), treeUri, o.workDir, o.deviceCodename
             ) { _importing.value = it }
             _importing.value = null
             result.fold(
-                { (codename, count) ->
-                    if (o.deviceCodename.isBlank() && codename != "stock") {
-                        update { it.copy(deviceCodename = codename) }
+                { path ->
+                    val folderName = File(path).name
+                    update {
+                        it.copy(
+                            selectedFirmwarePath = path,
+                            deviceCodename = if (it.deviceCodename.isBlank() && folderName != "stock") folderName else it.deviceCodename
+                        )
                     }
-                    _toast.emit("Loaded $count firmware file(s) in $codename/")
+                    _toast.emit("Firmware folder: $folderName/")
                 },
                 { _toast.emit("Folder failed: ${it.message}") }
             )
@@ -236,7 +259,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val path = AttachmentManager.resolveTreePath(treeUri)
         if (path != null) {
             setWorkDir(path)
-            viewModelScope.launch { _toast.emit("Workspace: $path") }
+            viewModelScope.launch { _toast.emit("Output folder: $path") }
         } else {
             viewModelScope.launch { _toast.emit("Could not resolve folder path; enter path manually.") }
         }

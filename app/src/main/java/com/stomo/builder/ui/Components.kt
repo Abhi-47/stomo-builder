@@ -33,11 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.stomo.builder.ui.theme.StomoAmber
-import com.stomo.builder.ui.theme.StomoBorder
-import com.stomo.builder.ui.theme.StomoGreen
-import com.stomo.builder.ui.theme.StomoRed
-import com.stomo.builder.ui.theme.StomoSurface
+import com.stomo.builder.ui.theme.LocalStomoColors
 
 enum class CheckLevel { OK, WARN, FAIL }
 
@@ -51,8 +47,8 @@ fun SectionCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = StomoSurface),
-        border = BorderStroke(1.dp, StomoBorder)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -88,8 +84,8 @@ fun CollapsibleSectionCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = StomoSurface),
-        border = BorderStroke(1.dp, StomoBorder)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Column {
             Row(
@@ -127,10 +123,11 @@ fun CollapsibleSectionCard(
 
 @Composable
 fun StatusPill(label: String, level: CheckLevel, modifier: Modifier = Modifier) {
+    val extra = LocalStomoColors.current
     val dotColor = when (level) {
-        CheckLevel.OK -> StomoGreen
-        CheckLevel.WARN -> StomoAmber
-        CheckLevel.FAIL -> StomoRed
+        CheckLevel.OK -> extra.success
+        CheckLevel.WARN -> extra.warning
+        CheckLevel.FAIL -> MaterialTheme.colorScheme.error
     }
     Surface(
         modifier = modifier,

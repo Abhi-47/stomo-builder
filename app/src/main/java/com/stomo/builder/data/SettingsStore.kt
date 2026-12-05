@@ -22,7 +22,12 @@ class SettingsStore(context: Context) {
         extraArgs = prefs.getString(K_EXTRA_ARGS, "") ?: "",
         useBundledScript = prefs.getBoolean(K_USE_BUNDLED, true),
         externalTermux = prefs.getBoolean(K_EXTERNAL_TERMUX, false),
-        termuxBackground = prefs.getBoolean(K_TERMUX_BG, false)
+        termuxBackground = prefs.getBoolean(K_TERMUX_BG, false),
+        selectedBaseZip = prefs.getString(K_SEL_BASE, "") ?: "",
+        selectedDevicesZip = prefs.getString(K_SEL_DEVICES, "") ?: "",
+        selectedFirmwarePath = prefs.getString(K_SEL_FW, "") ?: "",
+        selectedPtoolsZip = prefs.getString(K_SEL_PTOOLS, "") ?: "",
+        selectedScriptPath = prefs.getString(K_SEL_SCRIPT, "") ?: ""
     )
 
     fun save(o: BuildOptions) {
@@ -42,6 +47,11 @@ class SettingsStore(context: Context) {
             .putBoolean(K_USE_BUNDLED, o.useBundledScript)
             .putBoolean(K_EXTERNAL_TERMUX, o.externalTermux)
             .putBoolean(K_TERMUX_BG, o.termuxBackground)
+            .putString(K_SEL_BASE, o.selectedBaseZip)
+            .putString(K_SEL_DEVICES, o.selectedDevicesZip)
+            .putString(K_SEL_FW, o.selectedFirmwarePath)
+            .putString(K_SEL_PTOOLS, o.selectedPtoolsZip)
+            .putString(K_SEL_SCRIPT, o.selectedScriptPath)
             .apply()
     }
 
@@ -52,5 +62,7 @@ class SettingsStore(context: Context) {
         const val K_DISABLED = "disabled_features"; const val K_DISABLED_EXTRA = "disabled_extra"
         const val K_EXTRA_ARGS = "extra_args"; const val K_USE_BUNDLED = "use_bundled"
         const val K_EXTERNAL_TERMUX = "external_termux"; const val K_TERMUX_BG = "termux_bg"
+        const val K_SEL_BASE = "sel_base"; const val K_SEL_DEVICES = "sel_devices"
+        const val K_SEL_FW = "sel_fw"; const val K_SEL_PTOOLS = "sel_ptools"; const val K_SEL_SCRIPT = "sel_script"
     }
 }

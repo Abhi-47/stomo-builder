@@ -91,6 +91,7 @@ object TermuxBootstrap {
             append("DST=${ArgBuilder.quote(RootShell.STANDALONE_PREFIX)}\n")
             append("HOME_DST=${ArgBuilder.quote(RootShell.STANDALONE_HOME)}\n")
             append("rm -rf \"\$DST\" && mkdir -p \"\$DST\" \"\$HOME_DST\" \"\$DST/tmp\"\n")
+            append("mkdir -p \"\$DST/var/lib/apt/lists/partial\" \"\$DST/var/cache/apt/archives/partial\"\n")
             append("cp -a ${ArgBuilder.quote(stageDir.absolutePath)}/. \"\$DST/\"\n")
             append("cd \"\$DST\"\n")
             for ((target, link) in symlinks) {
@@ -98,7 +99,7 @@ object TermuxBootstrap {
                 append("mkdir -p \"\$(dirname ${ArgBuilder.quote(cleanLink)})\" 2>/dev/null || true\n")
                 append("ln -sf ${ArgBuilder.quote(target)} ${ArgBuilder.quote(cleanLink)}\n")
             }
-            append("chmod -R 755 \"\$DST/bin\" \"\$DST/libexec\" \"\$DST/lib\" 2>/dev/null || true\n")
+            append("chmod -R 755 \"\$DST/bin\" \"\$DST/libexec\" \"\$DST/lib\" \"\$DST/etc/termux\" 2>/dev/null || true\n")
             append("chmod 1777 \"\$DST/tmp\" 2>/dev/null || true\n")
             append("mkdir -p /data/data/com.termux/files\n")
             append("if [ ! -e ${RootShell.TERMUX_PREFIX} ] || [ -L ${RootShell.TERMUX_PREFIX} ]; then\n")
@@ -119,10 +120,11 @@ object TermuxBootstrap {
 
     private fun installPackages(shell: RootShell, log: LogBuffer) {
         log.append("\u001B[1;96m[setup]\u001B[0m Installing python & unzip packages…")
-        // If real Termux app owns the prefix (non-symlink), run pkg as its UID; otherwise use apt-get as root.
         val script = """
             ${RootShell.termuxEnvPrefix()}
-            mkdir -p "${RootShell.TERMUX_PREFIX}/tmp" /data/local/tmp
+            export SSL_CERT_FILE="${RootShell.TERMUX_PREFIX}/etc/tls/cert.pem"
+            export CURL_CA_BUNDLE="${RootShell.TERMUX_PREFIX}/etc/tls/cert.pem"
+            mkdir -p "${RootShell.TERMUX_PREFIX}/tmp" "${RootShell.TERMUX_PREFIX}/var/lib/apt/lists/partial" "${RootShell.TERMUX_PREFIX}/var/cache/apt/archives/partial" /data/local/tmp
             chmod 1777 "${RootShell.TERMUX_PREFIX}/tmp" 2>/dev/null || true
             if [ ! -L ${RootShell.TERMUX_PREFIX} ]; then
                 TUID=${'$'}(stat -c %u ${RootShell.TERMUX_PREFIX} 2>/dev/null)
@@ -132,6 +134,7 @@ object TermuxBootstrap {
                 fi
             fi
             export DEBIAN_FRONTEND=noninteractive
+            dpkg --configure -a 2>/dev/null || true
             apt-get -o APT::Sandbox::User=root update -y && \
             apt-get -o APT::Sandbox::User=root -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confnew" install -y python unzip
         """.trimIndent()

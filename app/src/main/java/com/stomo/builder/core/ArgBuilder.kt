@@ -5,13 +5,15 @@ import com.stomo.builder.model.Feature
 import com.stomo.builder.model.UtilityMode
 import java.io.File
 
-/** Turns BuildOptions into the exact argument line, and writes launcher scripts. */
+/** Turns BuildOptions into arguments and stages explicit selections for build_stomo.sh. */
 object ArgBuilder {
+
+    const val STAGED_INPUT_DIR = "/data/local/stomo_workspace"
 
     data class Launch(val launcherPath: String, val liveLog: String, val exitFile: String)
 
-    fun args(o: BuildOptions): List<String> {
-        val a = mutableListOf("-y", "-a", o.androidVersion.toString(), "--input", o.workDir)
+    fun args(o: BuildOptions, inputDir: String = STAGED_INPUT_DIR): List<String> {
+        val a = mutableListOf("-y", "-a", o.androidVersion.toString(), "--input", inputDir)
         if (o.deviceCodename.isNotBlank()) { a += "-d"; a += o.deviceCodename.trim().lowercase() }
         if (o.locale.isNotBlank()) { a += "-l"; a += o.locale.trim() }
         a += if (o.keepGboard) "--keep-gboard" else "--remove-gboard"
@@ -29,6 +31,34 @@ object ArgBuilder {
     fun previewCommand(scriptPath: String, o: BuildOptions): String =
         "bash ${quote(scriptPath)} " + args(o).joinToString(" ") { quote(it) }
 
+    /**
+     * Stages symlinks to ONLY the user's selected files in /data/local/stomo_workspace
+     * so build_stomo.sh never touches unrelated folders/files in /sdcard.
+     */
+    fun stageWorkspaceCommand(o: BuildOptions): String {
+        val sb = StringBuilder()
+        sb.append("rm -rf ${quote(STAGED_INPUT_DIR)} && mkdir -p ${quote(STAGED_INPUT_DIR)}\n")
+        if (o.selectedBaseZip.isNotBlank()) {
+            sb.append("ln -sfn ${quote(o.selectedBaseZip)} ${quote("$STAGED_INPUT_DIR/STOMO_BASE.zip")}\n")
+        }
+        if (o.selectedDevicesZip.isNotBlank()) {
+            sb.append("ln -sfn ${quote(o.selectedDevicesZip)} ${quote("$STAGED_INPUT_DIR/STOMO_DEVICES.zip")}\n")
+        }
+        if (o.selectedPtoolsZip.isNotBlank()) {
+            sb.append("ln -sfn ${quote(o.selectedPtoolsZip)} ${quote("$STAGED_INPUT_DIR/platform-tools.zip")}\n")
+        }
+        if (o.selectedFirmwarePath.isNotBlank()) {
+            val fw = File(o.selectedFirmwarePath)
+            if (fw.isFile && fw.name.endsWith(".zip", true)) {
+                sb.append("ln -sfn ${quote(fw.absolutePath)} ${quote("$STAGED_INPUT_DIR/${fw.name}")}\n")
+            } else {
+                val folderName = o.deviceCodename.trim().lowercase().ifBlank { fw.name.ifBlank { "stock" } }
+                sb.append("ln -sfn ${quote(fw.absolutePath)} ${quote("$STAGED_INPUT_DIR/$folderName")}\n")
+            }
+        }
+        return sb.toString()
+    }
+
     fun writeLauncher(
         workDir: String,
         scriptPath: String,
@@ -36,11 +66,11 @@ object ArgBuilder {
         forceColor: Boolean = true
     ): Result<Launch> {
         val dir = File(workDir)
-        if (!dir.isDirectory) return Result.failure(IllegalStateException("Workspace missing: $workDir"))
+        if (!dir.exists()) dir.mkdirs()
         val live = File(dir, ".stomo_live.log")
         val exit = File(dir, ".stomo_exit")
         val launcher = File(dir, ".stomo_launch.sh")
-        val argLine = args(o).joinToString(" ") { quote(it) }
+        val argLine = args(o, STAGED_INPUT_DIR).joinToString(" ") { quote(it) }
 
         val body = buildString {
             append("#!").append(RootShell.TERMUX_BASH).append('\n')
@@ -48,7 +78,8 @@ object ArgBuilder {
             append("mkdir -p /data/local/tmp 2>/dev/null || true\n")
             append("export FORCE_COLOR=").append(if (forceColor) "1" else "0").append('\n')
             append("export TERM=").append(if (forceColor) "xterm-256color" else "dumb").append('\n')
-            append("cd ").append(quote(workDir)).append(" || exit 90\n")
+            append(stageWorkspaceCommand(o))
+            append("cd ").append(quote(STAGED_INPUT_DIR)).append(" || exit 90\n")
             append("rm -f ").append(quote(live.absolutePath)).append(' ').append(quote(exit.absolutePath)).append('\n')
             append(RootShell.TERMUX_BASH).append(' ').append(quote(scriptPath)).append(' ').append(argLine)
             append(" 2>&1 | tee ").append(quote(live.absolutePath)).append('\n')
@@ -71,7 +102,7 @@ object ArgBuilder {
         targetDir: String
     ): Result<Launch> {
         val dir = File(workDir)
-        if (!dir.isDirectory) return Result.failure(IllegalStateException("Workspace missing: $workDir"))
+        if (!dir.exists()) dir.mkdirs()
         val live = File(dir, ".stomo_live.log")
         val exit = File(dir, ".stomo_exit")
         val launcher = File(dir, ".stomo_util.sh")

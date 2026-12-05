@@ -1,10 +1,5 @@
 package com.stomo.builder.model
 
-data class DeviceFolder(val name: String, val path: String, val files: List<String>, val sizeBytes: Long) {
-    val isBuildable: Boolean get() = files.isNotEmpty()
-    val summary: String get() = "${files.size} files"
-}
-
 data class OutputArtifact(
     val name: String,
     val dirPath: String,
@@ -18,11 +13,11 @@ data class Workspace(
     val baseZip: String? = null,
     val devicesZip: String? = null,
     val platformToolsZip: String? = null,
-    val scriptInFolder: Boolean = false,
-    val deviceFolders: List<DeviceFolder> = emptyList(),
-    val firmwareZips: List<String> = emptyList(),
+    val firmwarePath: String? = null,
+    val firmwareSummary: String? = null,
+    val scriptPath: String? = null,
     val outputs: List<OutputArtifact> = emptyList()
 ) {
-    val hasFirmware: Boolean get() = deviceFolders.any { it.isBuildable } || firmwareZips.isNotEmpty()
+    val hasFirmware: Boolean get() = firmwarePath != null
     val isReady: Boolean get() = baseZip != null && devicesZip != null && hasFirmware
 }
