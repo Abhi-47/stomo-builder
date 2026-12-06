@@ -9,3 +9,5 @@
 .cxx/
 local.properties
 /app/build/
+/app/src/main/assets/termux_*.tgz
+/app/src/main/assets/termux_*.tar.gz
