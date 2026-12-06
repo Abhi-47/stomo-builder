@@ -12,7 +12,8 @@ object ArgBuilder {
     data class Launch(val launcherPath: String, val liveLog: String, val exitFile: String)
 
     fun args(o: BuildOptions, inputDir: String = STAGED_INPUT_DIR): List<String> {
-        val a = mutableListOf("-y", "-a", o.androidVersion.toString(), "--input", inputDir)
+        val a = mutableListOf("-y", "--input", inputDir, "--output", o.workDir)
+        if (o.androidVersion > 0) { a += "-a"; a += o.androidVersion.toString() }
         if (o.deviceCodename.isNotBlank()) { a += "-d"; a += o.deviceCodename.trim().lowercase() }
         if (o.locale.isNotBlank()) { a += "-l"; a += o.locale.trim() }
         if ("--keep-gboard" !in o.enabledFlags && !o.keepGboard) a += "--remove-gboard"
@@ -51,7 +52,9 @@ object ArgBuilder {
             if (fw.isFile && fw.name.endsWith(".zip", true)) {
                 sb.append("ln -sfn ${quote(fw.absolutePath)} ${quote("$STAGED_INPUT_DIR/${fw.name}")}\n")
             } else {
-                val folderName = o.deviceCodename.trim().lowercase().ifBlank { fw.name.ifBlank { "stock" } }
+                // Keep folder symlink named 'stock' unless user explicitly entered a codename,
+                // so folders like 'ROMFlow' never override flashfile.xml device detection.
+                val folderName = o.deviceCodename.trim().lowercase().ifBlank { "stock" }
                 sb.append("ln -sfn ${quote(fw.absolutePath)} ${quote("$STAGED_INPUT_DIR/$folderName")}\n")
             }
         }

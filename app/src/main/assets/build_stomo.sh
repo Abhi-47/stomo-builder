@@ -90,6 +90,7 @@ trap 'rm -f "${DISCOVERY_FILE:-}" "${BASE_SCAN_FILE:-}"' EXIT
 # --- CLI Argument Parsing & Stomo Feature Defaults ---
 MODE="build"
 ARG_DIR=""
+CLI_OUT_DIR=""
 NON_INTERACTIVE=0
 CLI_ANDROID=""
 CLI_DEVICE=""
@@ -142,6 +143,7 @@ Target & Build Options:
   --keep-gboard             Keep stock Gboard keyboard during bloat removal
   --remove-gboard           Also remove Gboard during bloat removal (default, alias: --debloat-gboard)
   --input <DIR>             Override input directory (auto-detected by default)
+  --output <DIR>            Override parent directory for STOMO_OUTPUT_* folder
   --skip-zip                Do not create the final flashable .zip
   --skip-xml                Do not run XML -> fastboot script converter
   --uncompressed-erofs      Repack EROFS uncompressed (larger, matches stock/DNA fallback)
@@ -201,6 +203,7 @@ while [ $# -gt 0 ]; do
         --disable)            need_val "$1" "$#"; CLI_DISABLE_LIST="$CLI_DISABLE_LIST $2"; shift ;;
         --enable)             need_val "$1" "$#"; CLI_ENABLE_LIST="$CLI_ENABLE_LIST $2"; shift ;;
         --input)              need_val "$1" "$#"; ARG_DIR="$2"; shift ;;
+        --output)             need_val "$1" "$#"; CLI_OUT_DIR="$2"; shift ;;
         --skip-zip)           SKIP_ZIP=1 ;;
         --skip-xml)           SKIP_XML=1 ;;
         --uncompressed-erofs) UNCOMPRESSED_EROFS=1 ;;
@@ -1835,7 +1838,7 @@ info "Selected Features: system_patches=$(yes_no "$FEAT_PATCHES") remove_bloat=$
 PROJECT_NAME="DNA_${DEV_SLUG}"
 DNA_WORK_ROOT="/data/DNA"
 WORK_DATA="$DNA_WORK_ROOT/$PROJECT_NAME"
-OUTPUT_DIR="$INPUT_DIR/STOMO_OUTPUT_${DEV_SLUG}_A${ANDROID_NUM}"
+OUTPUT_DIR="${CLI_OUT_DIR:-$INPUT_DIR}/STOMO_OUTPUT_${DEV_SLUG}_A${ANDROID_NUM}"
 
 mkdir -p "$DNA_WORK_ROOT"
 OTHER_DNA=$(find "$DNA_WORK_ROOT" -mindepth 1 -maxdepth 1 -type d ! -name "$PROJECT_NAME" 2>/dev/null || true)

@@ -42,7 +42,7 @@ data class ScriptCapabilities(
 
 data class BuildOptions(
     val workDir: String = DEFAULT_WORK_DIR,
-    val androidVersion: Int = 16,
+    val androidVersion: Int = 0,
     val deviceCodename: String = "",
     val locale: String = "en-US",
     val keepGboard: Boolean = false,
@@ -91,7 +91,7 @@ data class BuildOptions(
     companion object {
         const val DEFAULT_WORK_DIR = "/sdcard/Documents"
         val WORK_DIR_PRESETS = listOf("/sdcard/Documents", "/sdcard/Movies", "/sdcard/Download", "/sdcard/STOMO")
-        val ANDROID_TARGETS = listOf(15, 16, 17)
+        val ANDROID_TARGETS = listOf(0, 15, 16, 17)
         val LOCALES = listOf("en-US", "pt-BR", "en-GB", "hi-IN", "es-ES", "de-DE")
     }
 }

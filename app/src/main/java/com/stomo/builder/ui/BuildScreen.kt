@@ -249,9 +249,10 @@ fun BuildScreen(
             }
 
             item {
+                val targetLbl = if (options.androidVersion > 0) "Android ${options.androidVersion}" else "Android Auto"
                 CollapsibleSectionCard(
                     title = "Target & Build Flags",
-                    summary = "Android ${options.androidVersion} · ${options.locale} · " +
+                    summary = "$targetLbl · ${options.locale} · " +
                         if (options.externalTermux) "External Termux" else "Built-in Termux",
                     expanded = optionsExpanded,
                     onToggle = { optionsExpanded = !optionsExpanded }
@@ -262,7 +263,7 @@ fun BuildScreen(
                             FilterChip(
                                 selected = options.androidVersion == ver,
                                 onClick = { vm.update { it.copy(androidVersion = ver) } },
-                                label = { Text("Android $ver") },
+                                label = { Text(if (ver == 0) "Auto" else "A$ver") },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -443,8 +444,9 @@ private fun TopHeaderBar(
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Medium
                     )
+                    val verTag = if (options.androidVersion > 0) "A${options.androidVersion}" else "Auto"
                     Text(
-                        "A${options.androidVersion} · ${options.deviceCodename.ifBlank { "auto" }} · /data ${EnvStatus.human(env.dataFreeBytes)}",
+                        "$verTag · ${options.deviceCodename.ifBlank { "auto" }} · /data ${EnvStatus.human(env.dataFreeBytes)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

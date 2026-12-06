@@ -71,6 +71,22 @@ class BuildEngine(
                 return@withContext BuildOutcome.Failed(-2, "Root (su) permission was denied or unavailable.", elapsed())
             }
 
+            // Pre-flight check on selected firmware so missing boot/vbmeta/xml is surfaced clearly.
+            val fwFile = File(options.selectedFirmwarePath)
+            if (fwFile.isDirectory) {
+                val names = fwFile.listFiles()?.map { it.name }.orEmpty().toSet()
+                log.app("Firmware folder: ${fwFile.name}/ (${names.size} files)")
+                if ("vbmeta.img" !in names && names.none { it.endsWith(".zip", true) }) {
+                    return@withContext BuildOutcome.Failed(-8, "Selected firmware folder is missing vbmeta.img (and has no firmware .zip).", elapsed())
+                }
+                if ("flashfile.xml" !in names && "servicefile.xml" !in names && options.deviceCodename.isBlank()) {
+                    log.append("\u001B[1;93m[warn]\u001B[0m flashfile.xml not found; set Device codename if auto-detect fails.")
+                }
+                if ("vbmeta_system.img" !in names && names.none { it.endsWith(".zip", true) }) {
+                    log.append("\u001B[1;93m[warn]\u001B[0m vbmeta_system.img missing from folder — AVB may block boot if device uses vbmeta_system.")
+                }
+            }
+
             log.app("Preparing script in ${options.workDir}…")
             val scriptPath = if (!options.useBundledScript && options.selectedScriptPath.isNotBlank() && File(options.selectedScriptPath).isFile) {
                 val dst = File(options.workDir, "build_stomo.sh")

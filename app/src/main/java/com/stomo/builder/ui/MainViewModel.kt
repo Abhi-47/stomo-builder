@@ -157,7 +157,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 scriptText = scriptText,
                 baseZipPath = o.selectedBaseZip.ifBlank { null },
                 devicesZipPath = o.selectedDevicesZip.ifBlank { null },
-                androidVersion = o.androidVersion,
+                androidVersion = if (o.androidVersion > 0) o.androidVersion else 16,
                 codename = o.deviceCodename
             )
         }
@@ -299,12 +299,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             result.fold(
                 { path ->
                     val folderName = File(path).name
-                    update {
-                        it.copy(
-                            selectedFirmwarePath = path,
-                            deviceCodename = if (it.deviceCodename.isBlank() && folderName != "stock") folderName else it.deviceCodename
-                        )
-                    }
+                    update { it.copy(selectedFirmwarePath = path) }
                     _toast.emit("Firmware folder: $folderName/")
                 },
                 { _toast.emit("Folder failed: ${it.message}") }

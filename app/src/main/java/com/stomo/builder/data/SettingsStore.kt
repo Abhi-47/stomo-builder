@@ -30,7 +30,7 @@ class SettingsStore(context: Context) {
 
         return BuildOptions(
             workDir = prefs.getString(K_WORK_DIR, BuildOptions.DEFAULT_WORK_DIR) ?: BuildOptions.DEFAULT_WORK_DIR,
-            androidVersion = prefs.getInt(K_ANDROID, 16),
+            androidVersion = prefs.getInt(K_ANDROID, 0),
             deviceCodename = prefs.getString(K_DEVICE, "") ?: "",
             locale = prefs.getString(K_LOCALE, "en-US") ?: "en-US",
             keepGboard = keepGboard || "--keep-gboard" in storedFlags,
