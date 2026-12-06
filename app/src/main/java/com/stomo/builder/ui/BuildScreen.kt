@@ -90,8 +90,6 @@ import com.stomo.builder.core.BuildState
 import com.stomo.builder.core.EnvStatus
 import com.stomo.builder.core.LogLine
 import com.stomo.builder.model.BuildOptions
-import com.stomo.builder.model.Feature
-import com.stomo.builder.model.FlagCatalog
 import com.stomo.builder.model.OutputArtifact
 import com.stomo.builder.model.UtilityMode
 import com.stomo.builder.model.Workspace
@@ -116,6 +114,7 @@ fun BuildScreen(
     val options by vm.options.collectAsStateWithLifecycle()
     val env by vm.env.collectAsStateWithLifecycle()
     val workspace by vm.workspace.collectAsStateWithLifecycle()
+    val capabilities by vm.capabilities.collectAsStateWithLifecycle()
     val buildState by vm.buildState.collectAsStateWithLifecycle()
     val logLines by vm.logLines.collectAsStateWithLifecycle()
     val termuxConnected by vm.termuxConnected.collectAsStateWithLifecycle()
@@ -284,12 +283,12 @@ fun BuildScreen(
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    FlagCatalog.advanced.forEach { spec ->
+                    capabilities.flags.forEach { spec ->
                         ToggleRow(
                             label = spec.label,
-                            subtitle = spec.flagWhenChecked,
-                            value = spec.get(options),
-                            onChange = { v -> vm.update { spec.set(it, v) } }
+                            subtitle = spec.flag,
+                            value = options.isFlagEnabled(spec.flag),
+                            onChange = { v -> vm.setFlag(spec.flag, v) }
                         )
                     }
 
@@ -335,22 +334,25 @@ fun BuildScreen(
             }
 
             item {
-                val enabledCount = Feature.entries.count { options.isEnabled(it) }
+                val feats = capabilities.features
+                val enabledCount = feats.count { options.isDynamicFeatureEnabled(it) }
                 CollapsibleSectionCard(
                     title = "STOMO Features",
-                    summary = "$enabledCount / ${Feature.entries.size} enabled",
+                    summary = "$enabledCount / ${feats.size} enabled (dynamic)",
                     expanded = featuresExpanded,
                     onToggle = { featuresExpanded = !featuresExpanded }
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick = { vm.enableAllFeatures() }) { Text("Enable All") }
                     }
-                    Feature.entries.forEach { f ->
+                    feats.forEach { f ->
+                        val enabled = options.isDynamicFeatureEnabled(f)
+                        val flagHint = if (f.isExtra) "--disable ${f.disableFlag}" else f.disableFlag
                         ToggleRow(
                             label = "[${f.number}] ${f.label}",
-                            subtitle = if (options.isEnabled(f)) f.description else "Disabled (${f.disableFlag})",
-                            value = options.isEnabled(f),
-                            onChange = { v -> vm.toggleFeature(f, v) }
+                            subtitle = if (enabled) f.description else "Disabled ($flagHint)",
+                            value = enabled,
+                            onChange = { v -> vm.toggleDynamicFeature(f, v) }
                         )
                     }
                 }

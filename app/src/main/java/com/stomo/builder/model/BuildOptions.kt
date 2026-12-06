@@ -17,6 +17,29 @@ enum class Feature(
     companion object { fun byKey(key: String): Feature? = entries.firstOrNull { it.key == key } }
 }
 
+data class DynamicFeature(
+    val number: Int,
+    val key: String,
+    val label: String,
+    val description: String,
+    val disableFlag: String,
+    val isExtra: Boolean = false
+)
+
+data class DynamicFlag(
+    val flag: String,
+    val label: String
+)
+
+data class ScriptCapabilities(
+    val features: List<DynamicFeature> = Feature.entries.map {
+        DynamicFeature(it.number, it.key, it.label, it.description, it.disableFlag, isExtra = false)
+    },
+    val flags: List<DynamicFlag> = FlagCatalog.advanced.map {
+        DynamicFlag(it.flagWhenChecked, it.label)
+    }
+)
+
 data class BuildOptions(
     val workDir: String = DEFAULT_WORK_DIR,
     val androidVersion: Int = 16,
@@ -29,21 +52,41 @@ data class BuildOptions(
     val debugAdb: Boolean = false,
     val disabledFeatures: Set<String> = emptySet(),
     val disabledExtraKeys: String = "",
+    val enabledFlags: Set<String> = emptySet(),
+    val disabledFeatureTokens: Set<String> = emptySet(),
     val extraArgs: String = "",
     val useBundledScript: Boolean = true,
     val externalTermux: Boolean = false,
     val termuxBackground: Boolean = false,
     val themeMode: String = "system",
-    // Explicit user-selected paths (no auto-selecting random folders/files)
     val selectedBaseZip: String = "",
     val selectedDevicesZip: String = "",
     val selectedFirmwarePath: String = "",
     val selectedPtoolsZip: String = "",
     val selectedScriptPath: String = ""
 ) {
-    fun isEnabled(f: Feature): Boolean = f.key !in disabledFeatures
-    fun toggle(f: Feature, enabled: Boolean): BuildOptions =
-        copy(disabledFeatures = if (enabled) disabledFeatures - f.key else disabledFeatures + f.key)
+    fun isFlagEnabled(flag: String): Boolean = flag in enabledFlags
+
+    fun setFlag(flag: String, enabled: Boolean): BuildOptions {
+        val next = if (enabled) enabledFlags + flag else enabledFlags - flag
+        return when (flag) {
+            "--keep-gboard" -> copy(enabledFlags = next, keepGboard = enabled)
+            "--skip-zip" -> copy(enabledFlags = next, skipZip = enabled)
+            "--skip-xml" -> copy(enabledFlags = next, skipXml = enabled)
+            "--uncompressed-erofs" -> copy(enabledFlags = next, uncompressedErofs = enabled)
+            "--debug-adb" -> copy(enabledFlags = next, debugAdb = enabled)
+            else -> copy(enabledFlags = next)
+        }
+    }
+
+    fun isDynamicFeatureEnabled(f: DynamicFeature): Boolean =
+        f.disableFlag !in disabledFeatureTokens && f.key !in disabledFeatures
+
+    fun toggleDynamicFeature(f: DynamicFeature, enabled: Boolean): BuildOptions {
+        val nextTokens = if (enabled) disabledFeatureTokens - f.disableFlag else disabledFeatureTokens + f.disableFlag
+        val nextLegacy = if (enabled) disabledFeatures - f.key else if (!f.isExtra) disabledFeatures + f.key else disabledFeatures
+        return copy(disabledFeatureTokens = nextTokens, disabledFeatures = nextLegacy)
+    }
 
     companion object {
         const val DEFAULT_WORK_DIR = "/sdcard/Documents"

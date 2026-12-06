@@ -1,0 +1,48 @@
+package com.stomo.builder.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ScriptInspectorTest {
+
+    @Test
+    fun parsesCustomScriptFlagsAndFeaturesDynamically() {
+        val customScript = """
+            show_help() {
+            cat << 'EOF'
+            Target & Build Options:
+              --keep-gboard             Keep stock Gboard
+              --custom-fast             Enable custom fast mode
+            Feature Flags (ALL ON by default):
+              --no-system-patches       Skip core patches
+              --no-my-new-feat          Skip my new custom feature
+            EOF
+            }
+            while [ ${'$'}# -gt 0 ]; do
+              case "${'$'}1" in
+                --keep-gboard) DEBLOAT_GBOARD=0 ;;
+                --custom-fast) FAST=1 ;;
+                --hidden-flag) HIDDEN=1 ;;
+                --no-system-patches) FEAT_PATCHES=0 ;;
+                --no-my-new-feat) FEAT_NEW=0 ;;
+              esac
+              shift
+            done
+            feat_name() {
+              case "${'$'}1" in
+                1) echo "Core System Patches" ;;
+                2) echo "My New Feature" ;;
+              esac
+            }
+        """.trimIndent()
+
+        val caps = ScriptInspector.parseScript(customScript)
+        assertTrue(caps.flags.any { it.flag == "--keep-gboard" })
+        assertTrue(caps.flags.any { it.flag == "--custom-fast" })
+        assertTrue(caps.flags.any { it.flag == "--hidden-flag" })
+        assertEquals(2, caps.features.size)
+        assertEquals("--no-my-new-feat", caps.features[1].disableFlag)
+        assertEquals("My New Feature", caps.features[1].label)
+    }
+}

@@ -13,11 +13,13 @@ import com.stomo.builder.core.EnvironmentProbe
 import com.stomo.builder.core.LogLine
 import com.stomo.builder.core.OutputManager
 import com.stomo.builder.core.RootShell
+import com.stomo.builder.core.ScriptInspector
 import com.stomo.builder.core.ScriptInstaller
 import com.stomo.builder.core.WorkspaceScanner
 import com.stomo.builder.data.SettingsStore
 import com.stomo.builder.model.BuildOptions
-import com.stomo.builder.model.Feature
+import com.stomo.builder.model.DynamicFeature
+import com.stomo.builder.model.ScriptCapabilities
 import com.stomo.builder.model.UtilityMode
 import com.stomo.builder.model.Workspace
 import com.stomo.builder.service.BuildService
@@ -47,6 +49,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _workspace = MutableStateFlow(Workspace())
     val workspace: StateFlow<Workspace> = _workspace.asStateFlow()
+
+    private val _capabilities = MutableStateFlow(ScriptCapabilities())
+    val capabilities: StateFlow<ScriptCapabilities> = _capabilities.asStateFlow()
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
@@ -84,8 +89,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         get() = ArgBuilder.previewCommand("${_options.value.workDir}/build_stomo.sh", _options.value)
 
     fun update(transform: (BuildOptions) -> BuildOptions) {
+        val before = _options.value
         _options.update(transform)
-        store.save(_options.value)
+        val after = _options.value
+        store.save(after)
+        if (before.androidVersion != after.androidVersion ||
+            before.deviceCodename != after.deviceCodename ||
+            before.useBundledScript != after.useBundledScript ||
+            before.selectedScriptPath != after.selectedScriptPath ||
+            before.selectedBaseZip != after.selectedBaseZip ||
+            before.selectedDevicesZip != after.selectedDevicesZip
+        ) {
+            refreshCapabilities()
+        }
     }
 
     fun setWorkDir(dir: String) {
@@ -95,9 +111,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshEnvironment()
     }
 
-    fun toggleFeature(f: Feature, enabled: Boolean) = update { it.toggle(f, enabled) }
+    fun toggleDynamicFeature(f: DynamicFeature, enabled: Boolean) =
+        update { it.toggleDynamicFeature(f, enabled) }
 
-    fun enableAllFeatures() = update { it.copy(disabledFeatures = emptySet()) }
+    fun setFlag(flag: String, enabled: Boolean) =
+        update { it.setFlag(flag, enabled) }
+
+    fun enableAllFeatures() =
+        update { it.copy(disabledFeatures = emptySet(), disabledFeatureTokens = emptySet()) }
 
     fun cycleThemeMode() {
         val next = when (_options.value.themeMode) {
@@ -117,6 +138,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun scanWorkspace() {
         viewModelScope.launch {
             _workspace.value = WorkspaceScanner.buildFromSelections(_options.value)
+            refreshCapabilities()
+        }
+    }
+
+    fun refreshCapabilities() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val o = _options.value
+            val app = getApplication<Application>()
+            val scriptText = runCatching {
+                if (!o.useBundledScript && o.selectedScriptPath.isNotBlank() && File(o.selectedScriptPath).isFile) {
+                    File(o.selectedScriptPath).readText()
+                } else {
+                    app.assets.open("build_stomo.sh").bufferedReader().use { it.readText() }
+                }
+            }.getOrDefault("")
+            _capabilities.value = ScriptInspector.inspect(
+                scriptText = scriptText,
+                baseZipPath = o.selectedBaseZip.ifBlank { null },
+                devicesZipPath = o.selectedDevicesZip.ifBlank { null },
+                androidVersion = o.androidVersion,
+                codename = o.deviceCodename
+            )
         }
     }
 

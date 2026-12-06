@@ -1,7 +1,6 @@
 package com.stomo.builder.core
 
 import com.stomo.builder.model.BuildOptions
-import com.stomo.builder.model.Feature
 import com.stomo.builder.model.UtilityMode
 import java.io.File
 
@@ -16,12 +15,12 @@ object ArgBuilder {
         val a = mutableListOf("-y", "-a", o.androidVersion.toString(), "--input", inputDir)
         if (o.deviceCodename.isNotBlank()) { a += "-d"; a += o.deviceCodename.trim().lowercase() }
         if (o.locale.isNotBlank()) { a += "-l"; a += o.locale.trim() }
-        a += if (o.keepGboard) "--keep-gboard" else "--remove-gboard"
-        if (o.skipZip) a += "--skip-zip"
-        if (o.skipXml) a += "--skip-xml"
-        if (o.uncompressedErofs) a += "--uncompressed-erofs"
-        if (o.debugAdb) a += "--debug-adb"
-        Feature.entries.filter { !o.isEnabled(it) }.forEach { a += it.disableFlag }
+        if ("--keep-gboard" !in o.enabledFlags && !o.keepGboard) a += "--remove-gboard"
+        o.enabledFlags.sorted().forEach { a += it }
+        o.disabledFeatureTokens.sorted().forEach { tok ->
+            if (tok.startsWith("--")) a += tok
+            else { a += "--disable"; a += tok }
+        }
         o.disabledExtraKeys.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
             .forEach { a += "--disable"; a += it }
         a += tokenize(o.extraArgs)

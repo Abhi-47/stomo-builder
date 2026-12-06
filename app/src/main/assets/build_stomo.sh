@@ -131,6 +131,7 @@ Modes:
   --convert-xml [DIR]       Convert flashfile.xml / servicefile.xml in DIR
   --gen-flash-bat [DIR]     Generate fixed #FLASH_STOMO_EN.bat in DIR
   --zip-only [DIR]          Build dated flashable .zip from existing output DIR
+  --list-flags              Print machine-readable flags & features and exit
   -h, --help                Show this help message
 
 Target & Build Options:
@@ -204,6 +205,24 @@ while [ $# -gt 0 ]; do
         --skip-xml)           SKIP_XML=1 ;;
         --uncompressed-erofs) UNCOMPRESSED_EROFS=1 ;;
         --debug-adb)          DEBUG_ADB=1 ;;
+        --list-flags)
+            printf 'FLAG|--keep-gboard|Keep stock Gboard keyboard during bloat removal\n'
+            printf 'FLAG|--uncompressed-erofs|Repack EROFS uncompressed\n'
+            printf 'FLAG|--debug-adb|Enable unauthenticated ADB (ro.adb.secure=0)\n'
+            printf 'FLAG|--skip-xml|Skip Motorola XML to fastboot converter\n'
+            printf 'FLAG|--skip-zip|Skip final flashable ZIP (folder only)\n'
+            printf 'FEATURE|1|patches|--no-system-patches|Core System Patches|00-patch_stomo_unificado.sh\n'
+            printf 'FEATURE|2|debloat|--no-bloat-removal|Remove Bloatware|01-debloater.sh\n'
+            printf 'FEATURE|3|opts|--no-performance-tweaks|Blur, Gestures & Performance|02-optimizations.sh\n'
+            printf 'FEATURE|4|sys_icons|--no-system-icons|Stomo System Icons & UI|SystemUI/Settings/Files overlays\n'
+            printf 'FEATURE|5|fonts|--no-fonts-shapes|Custom Fonts & Icon Shapes|StomoFont* and StomoIconShape*\n'
+            printf 'FEATURE|6|pixel_themes|--no-pixel-themes|Pixel Colors & Themes|ColorsPack, DarkPack, ExpressivePack, MaterialPack\n'
+            printf 'FEATURE|7|pixel_board|--no-pixel-board|Pixel Board App|product/app/PixelBoard\n'
+            printf 'FEATURE|8|stomo_apps|--no-stomo-apps|Stomo Apps & Dialer|Dialer, Personalize, AppsSpoof, TimeWeather\n'
+            printf 'FEATURE|9|wallpapers|--no-wallpapers|Stomo Wallpapers & Layout|03-fix_wallpapers.sh\n'
+            printf 'FEATURE|10|skip_setup|--no-skip-setup|Skip First-Boot Setup|ro.setupwizard.mode=DISABLED\n'
+            exit 0
+            ;;
         -h|--help)            show_help; exit 0 ;;
         *)                    die "Unknown option: $1 (use --help)" ;;
     esac
