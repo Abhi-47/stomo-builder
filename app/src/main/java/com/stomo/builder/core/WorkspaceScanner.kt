@@ -3,11 +3,13 @@ package com.stomo.builder.core
 import com.stomo.builder.model.BuildOptions
 import com.stomo.builder.model.OutputArtifact
 import com.stomo.builder.model.Workspace
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 object WorkspaceScanner {
 
-    fun buildFromSelections(options: BuildOptions): Workspace {
+    suspend fun buildFromSelections(options: BuildOptions): Workspace = withContext(Dispatchers.IO) {
         val base = options.selectedBaseZip.takeIf { it.isNotBlank() && File(it).isFile }
         val devices = options.selectedDevicesZip.takeIf { it.isNotBlank() && File(it).isFile }
         val ptools = options.selectedPtoolsZip.takeIf { it.isNotBlank() && File(it).isFile }
@@ -25,7 +27,11 @@ object WorkspaceScanner {
             else -> null to null
         }
 
-        return Workspace(
+        val combinedOutputs = (scanOutputs(options.workDir) + scanOutputs(ArgBuilder.STAGED_INPUT_DIR))
+            .distinctBy { it.dirPath + "|" + (it.zipPath ?: "") }
+            .sortedByDescending { it.modifiedMs }
+
+        Workspace(
             workDir = options.workDir,
             baseZip = base,
             devicesZip = devices,
@@ -33,7 +39,7 @@ object WorkspaceScanner {
             firmwarePath = fwPath,
             firmwareSummary = fwSummary,
             scriptPath = script,
-            outputs = scanOutputs(options.workDir)
+            outputs = combinedOutputs
         )
     }
 

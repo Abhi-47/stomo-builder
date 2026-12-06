@@ -280,12 +280,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun shareZip(path: String) = OutputManager.share(getApplication(), path)
+    fun shareZip(path: String) {
+        OutputManager.share(getApplication(), path).onFailure { err ->
+            viewModelScope.launch { _toast.emit("Share failed: ${err.message}") }
+        }
+    }
 
     fun shareLog() {
         val path = buildState.value.logFilePath
-        if (path != null && File(path).isFile) OutputManager.share(getApplication(), path, "text/plain")
+        val res = if (path != null && File(path).isFile) OutputManager.share(getApplication(), path, "text/plain")
         else OutputManager.shareText(getApplication(), BuildController.log.snapshotText(), "STOMO build log")
+        res.onFailure { err ->
+            viewModelScope.launch { _toast.emit("Share failed: ${err.message}") }
+        }
     }
 
     fun copyToDownloads(path: String) {

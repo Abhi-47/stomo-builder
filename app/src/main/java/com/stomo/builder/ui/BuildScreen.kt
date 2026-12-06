@@ -384,6 +384,7 @@ fun BuildScreen(
                 OutputsCard(
                     buildState = buildState,
                     outputs = workspace.outputs,
+                    busy = busy,
                     onDismissOutcome = { vm.dismissResult() },
                     onShare = { vm.shareZip(it) },
                     onCopyToDownloads = { vm.copyToDownloads(it) },
@@ -1030,6 +1031,7 @@ private fun FileSlotRow(
 private fun OutputsCard(
     buildState: BuildState,
     outputs: List<OutputArtifact>,
+    busy: Boolean,
     onDismissOutcome: () -> Unit,
     onShare: (String) -> Unit,
     onCopyToDownloads: (String) -> Unit,
@@ -1038,8 +1040,11 @@ private fun OutputsCard(
     val extra = LocalStomoColors.current
     SectionCard(
         title = "Built ROMs & Output",
-        subtitle = if (outputs.isEmpty()) "No STOMO_OUTPUT_* folders yet" else "${outputs.size} output(s) found"
+        subtitle = if (busy) "Working on output…" else if (outputs.isEmpty()) "No STOMO_OUTPUT_* folders yet" else "${outputs.size} output(s) found"
     ) {
+        if (busy) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
+        }
         when (val outcome = buildState.outcome) {
             is BuildOutcome.Success -> {
                 StatusBanner(
@@ -1080,10 +1085,12 @@ private fun OutputsCard(
                         if (out.zipPath != null) {
                             Button(
                                 onClick = { onCopyToDownloads(out.zipPath) },
+                                enabled = !busy,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) { Text("Save to Downloads", fontSize = 12.sp) }
                             OutlinedButton(
                                 onClick = { onShare(out.zipPath) },
+                                enabled = !busy,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -1093,6 +1100,7 @@ private fun OutputsCard(
                         }
                         OutlinedButton(
                             onClick = { onDelete(out.dirPath) },
+                            enabled = !busy,
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {

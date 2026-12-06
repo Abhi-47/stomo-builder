@@ -37,7 +37,10 @@ class BuildService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_CANCEL -> { BuildController.engine?.cancel(); return START_NOT_STICKY }
+            ACTION_CANCEL -> {
+                scope.launch { BuildController.engine?.cancel() }
+                return START_NOT_STICKY
+            }
             ACTION_START, ACTION_UTILITY -> {
                 if (BuildController.state.value.isRunning) return START_NOT_STICKY
                 startAsForeground(buildNotification("Starting…", null, true))

@@ -136,7 +136,7 @@ class BuildEngine(
                 log.app("Moving output to $destDir…")
                 val mvRes = shell.exec(
                     "rm -rf ${ArgBuilder.quote(destDir)} && mv ${ArgBuilder.quote(outDir)} ${ArgBuilder.quote(destDir)} && echo OK",
-                    180_000
+                    600_000
                 )
                 if (mvRes.output.contains("OK")) {
                     if (zipPath != null) zipPath = zipPath.replaceFirst(outDir, destDir)
