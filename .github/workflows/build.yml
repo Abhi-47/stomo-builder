@@ -154,6 +154,19 @@ jobs:
       - name: Generate Gradle wrapper
         run: gradle wrapper --gradle-version 8.9
 
+      - name: Verify build_stomo.sh syntax, flags & utilities
+        run: |
+          bash -n app/src/main/assets/build_stomo.sh
+          bash app/src/main/assets/build_stomo.sh --help >/dev/null
+          bash app/src/main/assets/build_stomo.sh --list-flags
+          TMP=$(mktemp -d)
+          printf '<flashing><step operation="flash" partition="boot" filename="boot.img"/></flashing>\n' > "$TMP/flashfile.xml"
+          bash app/src/main/assets/build_stomo.sh --convert-xml "$TMP" >/dev/null
+          grep -q "fastboot flash boot boot.img" "$TMP/#flashfile.bat"
+          bash app/src/main/assets/build_stomo.sh --gen-flash-bat "$TMP" >/dev/null
+          grep -q "LOGICAL_REQUIRED=product system system_ext vendor" "$TMP/#FLASH_STOMO_EN.bat"
+          rm -rf "$TMP"
+
       - name: Run unit tests & build debug & release APKs
         run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --no-daemon --stacktrace
 

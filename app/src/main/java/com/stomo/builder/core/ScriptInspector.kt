@@ -19,7 +19,7 @@ object ScriptInspector {
 
     private val NON_BOOL_FLAGS = setOf(
         "--help", "--non-interactive", "--android", "--device", "--locale",
-        "--input", "--disable", "--enable", "--convert-xml", "--gen-flash-bat",
+        "--input", "--output", "--disable", "--enable", "--convert-xml", "--gen-flash-bat",
         "--zip-only", "--list-flags", "--all-features", "--remove-gboard",
         "--debloat-gboard", "--skip-setup"
     )
@@ -89,7 +89,7 @@ object ScriptInspector {
             }
         }
 
-        val helpRegex = Regex("""^\s*(--[a-z0-9-]+)\s{2,}(.+)$""")
+        val helpRegex = Regex("""^\s*(--[a-z0-9-]+)(\s+<[^>]+>|\s+\[[^\]]+\])?\s{2,}(.+)$""")
         var inHelp = false
         for (line in scriptText.lineSequence()) {
             if (line.contains("show_help()")) inHelp = true
@@ -97,9 +97,10 @@ object ScriptInspector {
             if (!inHelp) continue
             helpRegex.find(line)?.let { m ->
                 val flag = m.groupValues[1].trim()
-                val desc = m.groupValues[2].trim()
+                val takesVal = m.groupValues[2].isNotBlank()
+                val desc = m.groupValues[3].trim()
                 when {
-                    flag in NON_BOOL_FLAGS || flag.startsWith("--with-") -> Unit
+                    takesVal || flag in NON_BOOL_FLAGS || flag.startsWith("--with-") -> Unit
                     flag.startsWith("--no-") -> {
                         if (seenFeatureFlags.add(flag)) {
                             val num = features.size + 1
