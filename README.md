@@ -6,7 +6,7 @@
 
 *Created by **Ak-47 (Abhi-47)***
 
-[![Release v1.3.0](https://img.shields.io/badge/Release-v1.3.0-0284C7?style=for-the-badge)](https://github.com/Abhi-47/stomo-builder/releases/latest)
+[![Release v1.3.1](https://img.shields.io/badge/Release-v1.3.1-0284C7?style=for-the-badge)](https://github.com/Abhi-47/stomo-builder/releases/latest)
 [![Kotlin + Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7C3AED?style=for-the-badge&logo=kotlin&logoColor=white)](#project-structure)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(ARM64)-34D399?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Abhi-47/stomo-builder/releases/latest)
 [![Root](https://img.shields.io/badge/Root-KernelSU%20%2F%20Magisk-F59E0B?style=for-the-badge)](#requirements)
