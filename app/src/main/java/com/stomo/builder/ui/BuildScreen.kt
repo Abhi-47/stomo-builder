@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -92,6 +93,7 @@ import com.stomo.builder.core.LogLine
 import com.stomo.builder.model.BuildOptions
 import com.stomo.builder.model.COMPRESS_LEVEL_PRESETS
 import com.stomo.builder.model.CompressType
+import com.stomo.builder.model.DeviceEntry
 import com.stomo.builder.model.OutputArtifact
 import com.stomo.builder.model.UtilityMode
 import com.stomo.builder.model.Workspace
@@ -231,6 +233,7 @@ fun BuildScreen(
                 WorkspaceAndFilesCard(
                     options = options,
                     workspace = workspace,
+                    devices = capabilities.devices,
                     importing = importing,
                     bundledScript = vm.bundledScript,
                     bundledHash = vm.bundledScriptHash,
@@ -580,6 +583,7 @@ private fun EnvironmentCard(
                         if (env.python3) CheckLevel.OK else CheckLevel.FAIL
                     )
                     StatusPill("Unzip", if (env.unzip) CheckLevel.OK else CheckLevel.WARN)
+                    StatusPill("7zz", if (env.sevenZip) CheckLevel.OK else CheckLevel.WARN)
                     StatusPill("Notifs", if (env.notificationsAllowed) CheckLevel.OK else CheckLevel.WARN)
                 }
 
@@ -600,7 +604,7 @@ private fun EnvironmentCard(
                     if (!env.notificationsAllowed) {
                         OutlinedButton(onClick = onRequestNotifications) { Text("Allow Notifs") }
                     }
-                    if (env.rooted && (!env.termuxBash || !env.python3 || !env.unzip)) {
+                    if (env.rooted && !env.runtimeReady) {
                         Button(onClick = onSetupRuntime, enabled = !termuxBusy) {
                             Text(if (termuxBusy) "Installing Runtime…" else "Auto-Setup Termux & Deps")
                         }
@@ -636,7 +640,7 @@ private fun IntegratedTermuxCard(
     var cmdInput by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(logLines.size) {
+    LaunchedEffect(logLines.size, logLines.lastOrNull()) {
         if (logLines.isNotEmpty()) {
             listState.scrollToItem(logLines.lastIndex)
         }
@@ -833,6 +837,7 @@ private fun IntegratedTermuxCard(
 private fun WorkspaceAndFilesCard(
     options: BuildOptions,
     workspace: Workspace,
+    devices: List<DeviceEntry>,
     importing: String?,
     bundledScript: Boolean,
     bundledHash: String,
@@ -849,7 +854,20 @@ private fun WorkspaceAndFilesCard(
 ) {
     val extra = LocalStomoColors.current
     var extrasOpen by remember { mutableStateOf(false) }
+    var devicePickerOpen by remember { mutableStateOf(false) }
     val pickedCount = listOf(workspace.baseZip, workspace.devicesZip, workspace.firmwarePath).count { it != null }
+
+    if (devicePickerOpen) {
+        DevicePickerDialog(
+            devices = devices,
+            selectedCodename = options.deviceCodename,
+            onSelect = { code ->
+                onChangeCodename(code)
+                devicePickerOpen = false
+            },
+            onDismiss = { devicePickerOpen = false }
+        )
+    }
 
     SectionCard(
         title = "ROM Files",
@@ -880,6 +898,79 @@ private fun WorkspaceAndFilesCard(
             enabled = importing == null,
             onClear = workspace.devicesZip?.let { { onClearSlot(AttachmentManager.Slot.DEVICES) } }
         ) { onPickSingle(AttachmentManager.Slot.DEVICES) }
+
+        if (workspace.devicesZip != null) {
+            val matchedDev = devices.firstOrNull {
+                it.codename.equals(options.deviceCodename, true) ||
+                    it.folderName.equals(options.deviceCodename, true)
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (options.deviceCodename.isBlank()) "Target Device: Auto-detect"
+                        else "Target Device: ${matchedDev?.displayName ?: options.deviceCodename}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (devices.isNotEmpty()) {
+                        Text(
+                            "${devices.size} in ZIP",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = options.deviceCodename.isBlank(),
+                        onClick = { onChangeCodename("") },
+                        label = { Text("Auto-detect") }
+                    )
+                    if (devices.size <= 6) {
+                        devices.forEach { dev ->
+                            FilterChip(
+                                selected = options.deviceCodename.equals(dev.codename, true),
+                                onClick = { onChangeCodename(dev.codename) },
+                                label = { Text(dev.displayName) }
+                            )
+                        }
+                    } else {
+                        if (options.deviceCodename.isNotBlank()) {
+                            FilterChip(
+                                selected = true,
+                                onClick = { devicePickerOpen = true },
+                                label = { Text(matchedDev?.displayName ?: options.deviceCodename) }
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { devicePickerOpen = true },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Select from devices.zip (${devices.size})", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
 
         Row(
             modifier = Modifier
@@ -1091,6 +1182,119 @@ private fun FileSlotRow(
 }
 
 @Composable
+private fun DevicePickerDialog(
+    devices: List<DeviceEntry>,
+    selectedCodename: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(devices, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) devices
+        else devices.filter {
+            it.codename.contains(q, true) ||
+                it.displayName.contains(q, true) ||
+                it.folderName.contains(q, true)
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Select Device from ZIP", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    }
+                }
+
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search codename or model…") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onSelect("") },
+                    color = if (selectedCodename.isBlank()) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(
+                        1.dp,
+                        if (selectedCodename.isBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                    )
+                ) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Text("Auto-detect from firmware", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text("Reads codename from flashfile.xml or firmware folder", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(300.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (filtered.isEmpty()) {
+                        item {
+                            Text(
+                                "No matching device in devices.zip.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    } else {
+                        items(filtered, key = { it.folderName }) { dev ->
+                            val isSel = selectedCodename.equals(dev.codename, true)
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSelect(dev.codename) },
+                                color = if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                )
+                            ) {
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                                    Text(dev.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text(dev.folderName, style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun OutputsCard(
     buildState: BuildState,
     outputs: List<OutputArtifact>,
@@ -1260,7 +1464,7 @@ private fun FullscreenTerminalDialog(
     var cmdInput by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(logLines.size) {
+    LaunchedEffect(logLines.size, logLines.lastOrNull()) {
         if (logLines.isNotEmpty()) listState.scrollToItem(logLines.lastIndex)
     }
 

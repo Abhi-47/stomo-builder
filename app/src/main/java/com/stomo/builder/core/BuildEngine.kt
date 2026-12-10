@@ -88,18 +88,8 @@ class BuildEngine(
             }
 
             log.app("Preparing script in ${options.workDir}…")
-            val scriptPath = if (!options.useBundledScript && options.selectedScriptPath.isNotBlank() && File(options.selectedScriptPath).isFile) {
-                val dst = File(options.workDir, "build_stomo.sh")
-                runCatching {
-                    val txt = File(options.selectedScriptPath).readText().replace("\r\n", "\n")
-                    dst.writeText(txt)
-                }
-                shell.exec("chmod 755 ${ArgBuilder.quote(dst.absolutePath)}", 10_000)
-                dst.absolutePath
-            } else {
-                ScriptInstaller.install(context, options.workDir, options.useBundledScript, shell)
-                    .getOrElse { return@withContext BuildOutcome.Failed(-3, it.message ?: "Script install failed", elapsed()) }
-            }
+            val scriptPath = resolveScriptPath(options)
+                .getOrElse { return@withContext BuildOutcome.Failed(-3, it.message ?: "Script install failed", elapsed()) }
 
             val launch = ArgBuilder.writeLauncher(
                 options.workDir, scriptPath, options, forceColor = !options.externalTermux || !options.termuxBackground
@@ -208,7 +198,7 @@ class BuildEngine(
             if (!shell.rootAvailable())
                 return@withContext BuildOutcome.Failed(-2, "Root (su) is not available.", 0)
 
-            val scriptPath = ScriptInstaller.install(context, options.workDir, options.useBundledScript, shell)
+            val scriptPath = resolveScriptPath(options)
                 .getOrElse { return@withContext BuildOutcome.Failed(-3, it.message ?: "Script install failed", 0) }
 
             val launch = ArgBuilder.writeUtilityLauncher(options.workDir, scriptPath, mode, targetDir, options)
@@ -226,4 +216,19 @@ class BuildEngine(
             shell.exec(ArgBuilder.fixPermissionsCommand(targetDir), 60_000)
             BuildOutcome.Success(zipPath, targetDir, elapsed)
         }
+
+    private fun resolveScriptPath(options: BuildOptions): Result<String> {
+        if (!options.useBundledScript && options.selectedScriptPath.isNotBlank() && File(options.selectedScriptPath).isFile) {
+            return runCatching {
+                val dir = File(options.workDir)
+                if (!dir.exists()) dir.mkdirs()
+                val dst = File(dir, "build_stomo.sh")
+                val txt = File(options.selectedScriptPath).readText().replace("\r\n", "\n")
+                dst.writeText(txt)
+                shell.exec("chmod 755 ${ArgBuilder.quote(dst.absolutePath)}", 10_000)
+                dst.absolutePath
+            }
+        }
+        return ScriptInstaller.install(context, options.workDir, options.useBundledScript, shell)
+    }
 }

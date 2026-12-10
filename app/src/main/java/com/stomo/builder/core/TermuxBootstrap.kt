@@ -38,15 +38,20 @@ object TermuxBootstrap {
         runCatching {
             if (!shell.rootAvailable()) error("Root (su) is required to set up built-in Termux.")
 
+            val needBundleRefresh = abiToTermuxArch() == "aarch64" && hasBundledAsset(context)
+            val bundleCheck = if (needBundleRefresh) {
+                "[ -f ${RootShell.STANDALONE_ROOT}/.stomo_bundle_v2 ] && command -v 7zz >/dev/null 2>&1"
+            } else "true"
             val check = shell.exec(
                 RootShell.termuxEnvPrefix() +
                     "[ -x ${RootShell.TERMUX_BASH} ] && " +
                     "python3 -c 'import sys' >/dev/null 2>&1 && " +
-                    "command -v unzip >/dev/null 2>&1 && echo READY",
+                    "command -v unzip >/dev/null 2>&1 && " +
+                    "$bundleCheck && echo READY",
                 10_000
             )
             if (check.output.contains("READY")) {
-                log.append("\u001B[1;92m[setup]\u001B[0m Built-in Termux + python3 + unzip already ready.")
+                log.append("\u001B[1;92m[setup]\u001B[0m Built-in Termux + python3 + archive tools ready.")
                 return@runCatching
             }
 
@@ -78,6 +83,7 @@ object TermuxBootstrap {
             chmod -R 755 "${'$'}DST/bin" "${'$'}DST/libexec" "${'$'}DST/lib" 2>/dev/null || true
             chmod 1777 "${'$'}DST/tmp" 2>/dev/null || true
             mkdir -p /data/data/com.termux/files
+            touch ${RootShell.STANDALONE_ROOT}/.stomo_bundle_v2
             if [ ! -e ${RootShell.TERMUX_PREFIX} ] || [ -L ${RootShell.TERMUX_PREFIX} ]; then
                 ln -sfn "${'$'}DST" ${RootShell.TERMUX_PREFIX}
                 ln -sfn "${'$'}HOME_DST" ${RootShell.TERMUX_HOME}

@@ -1120,10 +1120,16 @@ elif [ "$MODE" = "gen_flash_bat" ]; then
     exit 0
 elif [ "$MODE" = "zip_only" ]; then
     TARGET_ZIP_DIR="${ARG_DIR:-$SCRIPT_DIR}"
-    SLUG_ZIP="${CLI_DEVICE:-device}"
+    _DIR_BASE=$(basename "$TARGET_ZIP_DIR")
+    SLUG_ZIP="${CLI_DEVICE:-}"
     _Z_AND="${CLI_ANDROID#\#android_}"
+    if [ -z "$SLUG_ZIP" ] && printf '%s' "$_DIR_BASE" | grep -qE '^STOMO_OUTPUT_.+_A[0-9]+$'; then
+        SLUG_ZIP=$(printf '%s' "$_DIR_BASE" | sed -E 's/^STOMO_OUTPUT_(.+)_A[0-9]+$/\1/')
+        [ -z "$_Z_AND" ] && _Z_AND=$(printf '%s' "$_DIR_BASE" | sed -E 's/^STOMO_OUTPUT_.+_A([0-9]+)$/\1/')
+    fi
+    SLUG_ZIP="${SLUG_ZIP:-device}"
     BUILD_DATE=$(date +%Y%m%d 2>/dev/null || echo "build")
-    ZIP_OUT_NAME="STOMO_OS_${SLUG_ZIP}_A${_Z_AND:-16}_${BUILD_DATE}.zip"
+    ZIP_OUT_NAME="STOMO_OS_${SLUG_ZIP}_A${_Z_AND:-16}_${BUILD_DATE}"
     build_working_zip "$TARGET_ZIP_DIR" "$ZIP_OUT_NAME"
     exit 0
 fi
@@ -1237,7 +1243,7 @@ dev_dirs = set()
 with zipfile.ZipFile(dev_zip, "r") as zf:
     for n in zf.namelist():
         parts = n.strip("/").split("/")
-        if len(parts) >= 2 and parts[0] == "devices" and parts[1].startswith("-"):
+        if len(parts) >= 2 and parts[0] == "devices" and (n.endswith("/") or len(parts) >= 3) and not parts[1].startswith("."):
             dev_dirs.add(parts[1])
 
 dev_list = sorted(dev_dirs)

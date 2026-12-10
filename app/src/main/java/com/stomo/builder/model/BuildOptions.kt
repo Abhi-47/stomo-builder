@@ -31,13 +31,20 @@ data class DynamicFlag(
     val label: String
 )
 
+data class DeviceEntry(
+    val folderName: String,
+    val codename: String,
+    val displayName: String
+)
+
 data class ScriptCapabilities(
     val features: List<DynamicFeature> = Feature.entries.map {
         DynamicFeature(it.number, it.key, it.label, it.description, it.disableFlag, isExtra = false)
     },
     val flags: List<DynamicFlag> = FlagCatalog.advanced.map {
         DynamicFlag(it.flagWhenChecked, it.label)
-    }
+    },
+    val devices: List<DeviceEntry> = emptyList()
 )
 
 data class BuildOptions(

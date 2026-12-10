@@ -19,12 +19,13 @@ data class EnvStatus(
     val termuxBash: Boolean = false,
     val python3: Boolean = false,
     val unzip: Boolean = false,
+    val sevenZip: Boolean = false,
     val erofsTools: Boolean = false,
     val pythonVersion: String = "",
     val dataFreeBytes: Long = 0L,
     val workDirFreeBytes: Long = 0L
 ) {
-    val runtimeReady: Boolean get() = termuxBash && python3 && unzip
+    val runtimeReady: Boolean get() = termuxBash && python3 && unzip && sevenZip
     val blockers: List<String>
         get() = buildList {
             if (!allFilesAccess) add("All files access is not granted.")
@@ -41,6 +42,7 @@ data class EnvStatus(
         get() = buildList {
             if (!notificationsAllowed) add("Notifications are off: no background build notification.")
             if (rooted && termuxBash && !unzip) add("unzip missing — tap 'Setup Termux & Deps'.")
+            if (rooted && termuxBash && !sevenZip) add("7zz archiver missing — tap 'Setup Termux & Deps' for .7z / fast ZIP.")
             if (dataFreeBytes in MIN_DATA_FREE_BLOCK until MIN_DATA_FREE_WARN)
                 add("Free /data space is ${human(dataFreeBytes)} (30+ GB recommended).")
             if (workDirFreeBytes in 1 until MIN_WORKDIR_FREE)
@@ -91,6 +93,7 @@ object EnvironmentProbe {
                     "[ -x ${RootShell.TERMUX_BASH} ] && echo BASH; " +
                     "PYV=\$(python3 -c 'import sys; print(f\"{sys.version_info[0]}.{sys.version_info[1]}\")' 2>/dev/null) && [ -n \"\$PYV\" ] && echo \"PY:\$PYV\"; " +
                     "command -v unzip >/dev/null 2>&1 && echo UNZIP; " +
+                    "command -v 7zz >/dev/null 2>&1 && echo SEVENZ; " +
                     "command -v mkfs.erofs >/dev/null 2>&1 && echo EROFS; true",
                 20_000
             ).output
@@ -108,6 +111,7 @@ object EnvironmentProbe {
                 termuxBash = probe.contains("BASH"),
                 python3 = pyVer.isNotEmpty(),
                 unzip = probe.contains("UNZIP"),
+                sevenZip = probe.contains("SEVENZ"),
                 erofsTools = probe.contains("EROFS"),
                 pythonVersion = pyVer,
                 dataFreeBytes = freeBytes("/data"),

@@ -113,9 +113,15 @@ object ArgBuilder {
         val live = File(dir, ".stomo_live.log")
         val exit = File(dir, ".stomo_exit")
         val launcher = File(dir, ".stomo_util.sh")
-        val extraUtilArgs = if (mode == UtilityMode.ZIP_ONLY) {
-            " --compress-type " + quote(options.effectiveCompressType.id) +
-                " --compress-level " + quote(options.effectiveCompressLevel.toString())
+        val extraUtilArgs = if (mode == UtilityMode.ZIP_ONLY) buildString {
+            if (options.deviceCodename.isNotBlank()) {
+                append(" -d ").append(quote(options.deviceCodename.trim().lowercase()))
+            }
+            if (options.androidVersion > 0) {
+                append(" -a ").append(options.androidVersion)
+            }
+            append(" --compress-type ").append(quote(options.effectiveCompressType.id))
+            append(" --compress-level ").append(quote(options.effectiveCompressLevel.toString()))
         } else ""
         val body = buildString {
             append("#!").append(RootShell.TERMUX_BASH).append('\n')

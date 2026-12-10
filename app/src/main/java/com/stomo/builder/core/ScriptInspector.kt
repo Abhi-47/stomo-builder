@@ -1,5 +1,6 @@
 package com.stomo.builder.core
 
+import com.stomo.builder.model.DeviceEntry
 import com.stomo.builder.model.DynamicFeature
 import com.stomo.builder.model.DynamicFlag
 import com.stomo.builder.model.Feature
@@ -168,6 +169,7 @@ object ScriptInspector {
         codename: String
     ): ScriptCapabilities = withContext(Dispatchers.IO) {
         val baseCaps = parseScript(scriptText)
+        val devices = discoverDevices(devicesZipPath)
         val extras = discoverZipExtras(
             baseZipPath = baseZipPath,
             devicesZipPath = devicesZipPath,
@@ -175,7 +177,37 @@ object ScriptInspector {
             codename = codename,
             startNumber = (baseCaps.features.maxOfOrNull { it.number } ?: 10) + 1
         )
-        baseCaps.copy(features = baseCaps.features + extras)
+        baseCaps.copy(features = baseCaps.features + extras, devices = devices)
+    }
+
+    fun discoverDevices(devicesZipPath: String?): List<DeviceEntry> {
+        val devFile = devicesZipPath?.let { File(it) }?.takeIf { it.isFile } ?: return emptyList()
+        val folders = linkedSetOf<String>()
+        runCatching {
+            ZipFile(devFile).use { dzf ->
+                val entries = dzf.entries()
+                while (entries.hasMoreElements()) {
+                    val e = entries.nextElement()
+                    val parts = e.name.trim('/').split('/')
+                    val isDeviceSubdir = parts[0] == "devices" &&
+                        ((e.isDirectory && parts.size >= 2) || parts.size >= 3)
+                    if (isDeviceSubdir && parts[1].isNotBlank() && !parts[1].startsWith(".")) {
+                        folders += parts[1]
+                    }
+                }
+            }
+        }
+        return folders.map { folder ->
+            val trimmed = folder.trim('-')
+            val parts = trimmed.split('-').filter { it.isNotBlank() }
+            val codename = (parts.lastOrNull() ?: trimmed).lowercase()
+            val model = if (parts.size > 1) {
+                parts.dropLast(1).joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } + " ($codename)"
+            } else {
+                codename
+            }
+            DeviceEntry(folderName = folder, codename = codename, displayName = model)
+        }.sortedWith(compareBy({ it.codename }, { it.folderName }))
     }
 
     private fun discoverZipExtras(
@@ -244,14 +276,16 @@ object ScriptInspector {
         if (devFile != null && codename.isNotBlank()) {
             runCatching {
                 ZipFile(devFile).use { dzf ->
-                    val cn = codename.trim().lowercase()
+                    val cn = codename.trim().lowercase().trim('-')
                     var devPrefix: String? = null
                     val entries = dzf.entries().toList()
                     for (e in entries) {
                         val parts = e.name.trim('/').split('/')
-                        if (parts.size >= 2 && parts[0] == "devices" && parts[1].startsWith("-")) {
+                        val isDeviceSubdir = parts[0] == "devices" &&
+                            ((e.isDirectory && parts.size >= 2) || parts.size >= 3)
+                        if (isDeviceSubdir) {
                             val dirName = parts[1].lowercase()
-                            if (dirName.endsWith("-$cn") || dirName == cn || dirName == "-$cn") {
+                            if (dirName.endsWith("-$cn") || dirName == cn || dirName == "-$cn" || dirName.trim('-') == cn) {
                                 devPrefix = "devices/${parts[1]}/"
                                 break
                             }
