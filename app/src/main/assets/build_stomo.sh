@@ -3029,8 +3029,10 @@ if os.path.isfile(fs_cfg):
     print(f"  -> Synced {os.path.basename(fs_cfg)} (+{added} new entries, total {len(entries)})")
 
 # 2) Sync file_contexts (SELinux labels) so added Stomo overlays/apps/fonts/sysconfigs are never unlabeled
+#    WITHOUT ever overriding stock literal or regex SELinux rules (e.g. init_exec, toolbox_exec, HALs).
 if os.path.isfile(fc_file):
     exact_paths = set()
+    regex_rules = []
     dir_ctx_counts = {}
     default_ctx = "u:object_r:vendor_file:s0" if part == "vendor" else "u:object_r:system_file:s0"
 
@@ -3051,8 +3053,21 @@ if os.path.isfile(fc_file):
                     d = dir_ctx_counts.setdefault(cur, {})
                     d[ctx] = d.get(ctx, 0) + 1
                     cur = os.path.dirname(cur)
+            else:
+                try:
+                    regex_rules.append(re.compile(f"^(?:{pat})$"))
+                except re.error:
+                    pass
 
     dir_ctx = {d: max(counts.items(), key=lambda kv: kv[1])[0] for d, counts in dir_ctx_counts.items()}
+
+    def is_labeled(slash_path):
+        if slash_path in exact_paths:
+            return True
+        for rx in regex_rules:
+            if rx.match(slash_path):
+                return True
+        return False
 
     def pick_ctx(slash_path):
         cur = slash_path
@@ -3067,10 +3082,12 @@ if os.path.isfile(fc_file):
 
     added_fc = 0
     new_fc = []
-    if "/" + (mnt_pt.strip("/") or "") not in exact_paths and mnt_pt != "/":
-        new_fc.append(f"{escape_selabel_path('/' + mnt_pt.strip('/'))} {default_ctx}")
-        exact_paths.add("/" + mnt_pt.strip("/"))
-        added_fc += 1
+    if mnt_pt != "/":
+        mp_slash = "/" + mnt_pt.strip("/")
+        if not is_labeled(mp_slash):
+            new_fc.append(f"{escape_selabel_path(mp_slash)} {default_ctx}")
+            exact_paths.add(mp_slash)
+            added_fc += 1
 
     for root, dirs, files in os.walk(part_dir, followlinks=False):
         for name in dirs + files:
@@ -3079,7 +3096,7 @@ if os.path.isfile(fc_file):
             if rel == ".":
                 continue
             slash_p = "/" + prefix + rel
-            if slash_p not in exact_paths:
+            if not is_labeled(slash_p):
                 ctx = pick_ctx(os.path.dirname(slash_p))
                 new_fc.append(f"{escape_selabel_path(slash_p)} {ctx}")
                 exact_paths.add(slash_p)
@@ -3089,7 +3106,64 @@ if os.path.isfile(fc_file):
         with open(fc_file, "a", newline="\n", encoding="utf-8") as f:
             for line in new_fc:
                 f.write(line + "\n")
-    print(f"  -> Synced {os.path.basename(fc_file)} (+{added_fc} SELinux entries)")
+    print(f"  -> Synced {os.path.basename(fc_file)} (+{added_fc} new SELinux entries)")
+PYEOF
+}
+
+detect_partition_mount_point() {
+    local part_dir="$1" part="$2" fs_cfg="$3" fs_opt="$4"
+    python3 - "$part_dir" "$part" "$fs_cfg" "$fs_opt" << 'PYEOF'
+import sys, os, re
+
+part_dir, part, fs_cfg, fs_opt = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+
+opt_mnt = ""
+if os.path.isfile(fs_opt):
+    with open(fs_opt, "r", encoding="utf-8", errors="ignore") as f:
+        m = re.search(r'--mount-point=([^\s]+)', f.read())
+        if m:
+            raw_m = m.group(1).strip()
+            opt_mnt = "/" if raw_m == "/" else "/" + raw_m.strip("/")
+
+sample_rels = []
+for root, dirs, files in os.walk(part_dir, followlinks=False):
+    for name in dirs + files:
+        rel = os.path.relpath(os.path.join(root, name), part_dir).replace("\\", "/")
+        if rel != ".":
+            sample_rels.append(rel)
+            if len(sample_rels) >= 600:
+                break
+    if len(sample_rels) >= 600:
+        break
+
+if os.path.isfile(fs_cfg) and sample_rels:
+    keys = set()
+    with open(fs_cfg, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            s = line.strip()
+            if s:
+                keys.add(s.split()[0])
+    hits_root = sum(1 for r in sample_rels if r in keys)
+    hits_part = sum(1 for r in sample_rels if f"{part}/{r}" in keys)
+    if opt_mnt == "/" and hits_root >= hits_part:
+        print("/")
+        sys.exit(0)
+    if opt_mnt == f"/{part}" and hits_part >= hits_root:
+        print(f"/{part}")
+        sys.exit(0)
+    if hits_root > hits_part:
+        print("/")
+        sys.exit(0)
+    if hits_part > hits_root:
+        print(f"/{part}")
+        sys.exit(0)
+
+if opt_mnt:
+    print(opt_mnt)
+elif part == "system" and os.path.isdir(os.path.join(part_dir, "system")):
+    print("/")
+else:
+    print(f"/{part}")
 PYEOF
 }
 
@@ -3119,20 +3193,9 @@ for part in $PARTITIONS; do
             fi
         fi
 
-        # Determine exact mount point from fs_options, falling back to fs_config / file_contexts
-        MNT_PT="/$part"
-        OPT_MNT=""
-        if [ -f "$FS_OPT" ]; then
-            OPT_MNT=$(grep -oE -- '--mount-point=[^ ]+' "$FS_OPT" 2>/dev/null | head -n 1 | cut -d= -f2 || true)
-            [ -n "$OPT_MNT" ] && MNT_PT="$OPT_MNT"
-        fi
-        if [ -z "$OPT_MNT" ] && [ "$part" = "system" ]; then
-            if [ -f "$FS_CFG" ] && grep -q '^system/system/' "$FS_CFG" 2>/dev/null; then
-                MNT_PT="/system"
-            elif [ -f "$FC_FILE" ] && ! grep -q '^/system/' "$FC_FILE" 2>/dev/null; then
-                MNT_PT="/"
-            fi
-        fi
+        # Determine exact mount point matching extracted fs_config / fs_options (critical for SAR / vs /system)
+        MNT_PT=$(detect_partition_mount_point "$WORK_DATA/$part" "$part" "$FS_CFG" "$FS_OPT")
+        info "  -> Partition mount-point for $part: $MNT_PT"
 
         sync_fs_metadata "$WORK_DATA/$part" "$part" "$FS_CFG" "$FC_FILE" "$MNT_PT"
 
@@ -3174,8 +3237,8 @@ for part in $PARTITIONS; do
             fi
         fi
     elif [ "$fs_type" = "ext4" ]; then
-        MNT_EXT4="/$part"
-        [ "$part" = "system" ] && [ -d "$WORK_DATA/system/system" ] && MNT_EXT4="/"
+        MNT_EXT4=$(detect_partition_mount_point "$WORK_DATA/$part" "$part" "$FS_CFG" "$FS_OPT")
+        info "  -> Partition mount-point for $part: $MNT_EXT4"
         sync_fs_metadata "$WORK_DATA/$part" "$part" "$FS_CFG" "$FC_FILE" "$MNT_EXT4"
         DIR_MB=$(du -sm "$WORK_DATA/$part" | awk '{print $1}')
         IMG_MB=$((DIR_MB + DIR_MB / 10 + 96))

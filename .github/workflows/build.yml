@@ -195,6 +195,38 @@ jobs:
             diff -u <(printf '%s\n' "$ORIG_HASH") <(printf '%s\n' "$EXT_HASH")
             rm -rf "$EXT_DIR" "$arch"
           done
+          # Verify SAR system mount-point & regex file_contexts preservation (bootloop prevention)
+          python3 - "$TMP" << 'PYEOF'
+          import os, re, subprocess, sys
+          tmp = sys.argv[1]
+          sys_dir = os.path.join(tmp, "sar_system")
+          os.makedirs(os.path.join(sys_dir, "system", "bin"), exist_ok=True)
+          os.makedirs(os.path.join(sys_dir, "product", "overlay"), exist_ok=True)
+          open(os.path.join(sys_dir, "init"), "w").write("x")
+          open(os.path.join(sys_dir, "system", "bin", "sh"), "w").write("x")
+          open(os.path.join(sys_dir, "system", "bin", "toolbox"), "w").write("x")
+          open(os.path.join(sys_dir, "product", "overlay", "StomoNew.apk"), "w").write("x")
+          fs_cfg = os.path.join(tmp, "system_fs_config")
+          open(fs_cfg, "w").write("/ 0 0 0755\ninit 0 0 0755\nsystem 0 0 0755\nsystem/bin 0 2000 0755\nsystem/bin/sh 0 2000 0755\nsystem/bin/toolbox 0 2000 0755\n")
+          fc_file = os.path.join(tmp, "system_file_contexts")
+          open(fc_file, "w").write("/init u:object_r:init_exec:s0\n/system/bin/sh u:object_r:shell_exec:s0\n/system/bin/toolbox.* u:object_r:toolbox_exec:s0\n")
+          fs_opt = os.path.join(tmp, "system_fs_options")
+          open(fs_opt, "w").write("-zlz4hc,9\n")
+
+          sh_src = open("app/src/main/assets/build_stomo.sh", encoding="utf-8").read()
+          fn_start = sh_src.index("sync_fs_metadata()")
+          fn_end = sh_src.index("\nidx=0\n", fn_start)
+          snippet = sh_src[fn_start:fn_end]
+          test_sh = os.path.join(tmp, "test_sar.sh")
+          open(test_sh, "w").write(snippet + f'\nMP=$(detect_partition_mount_point "{sys_dir}" "system" "{fs_cfg}" "{fs_opt}")\necho "MP=$MP"\n[ "$MP" = "/" ]\nsync_fs_metadata "{sys_dir}" "system" "{fs_cfg}" "{fc_file}" "$MP"\n')
+          out = subprocess.check_output(["bash", test_sh], text=True)
+          print(out.strip())
+          fc_after = open(fc_file, encoding="utf-8").read()
+          cfg_after = open(fs_cfg, encoding="utf-8").read()
+          assert "/system/bin/toolbox u:object_r:system_file:s0" not in fc_after, f"toolbox regex overridden!\n{fc_after}"
+          assert "/product/overlay/StomoNew\\.apk" in fc_after, f"new overlay missing context!\n{fc_after}"
+          assert "system/system/bin/sh" not in cfg_after, f"SAR fs_config corrupted!\n{cfg_after}"
+          PYEOF
           rm -rf "$TMP"
 
       - name: Run unit tests & build debug & release APKs
