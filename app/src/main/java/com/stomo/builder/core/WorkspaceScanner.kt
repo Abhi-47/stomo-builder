@@ -43,6 +43,13 @@ object WorkspaceScanner {
         )
     }
 
+    private val ARCHIVE_EXTS = listOf(".zip", ".7z", ".tar.zst", ".tar.xz", ".tar.gz")
+
+    fun isArchiveName(name: String): Boolean {
+        val lower = name.lowercase()
+        return ARCHIVE_EXTS.any { lower.endsWith(it) }
+    }
+
     fun scanOutputs(workDir: String): List<OutputArtifact> {
         val dir = File(workDir)
         if (!dir.isDirectory) return emptyList()
@@ -50,18 +57,19 @@ object WorkspaceScanner {
         val files = dir.listFiles() ?: return emptyList()
         for (f in files) {
             val upper = f.name.uppercase()
-            if (f.isFile && upper.startsWith("STOMO_OS_") && upper.endsWith(".ZIP")) {
+            if (f.isFile && upper.startsWith("STOMO_OS_") && isArchiveName(f.name)) {
                 outputs += OutputArtifact(f.name, f.parent ?: workDir, f.absolutePath, f.length(), f.lastModified())
             } else if (f.isDirectory && upper.startsWith("STOMO_OUTPUT_")) {
                 val sub = f.listFiles() ?: emptyArray()
-                val zip = sub.firstOrNull { it.isFile && it.name.endsWith(".zip", true) }
-                val size = zip?.length() ?: sub.filter { it.isFile }.sumOf { it.length() }
+                val archive = sub.filter { it.isFile && isArchiveName(it.name) }
+                    .maxByOrNull { it.lastModified() }
+                val size = archive?.length() ?: sub.filter { it.isFile }.sumOf { it.length() }
                 outputs += OutputArtifact(
-                    name = zip?.name ?: f.name,
+                    name = archive?.name ?: f.name,
                     dirPath = f.absolutePath,
-                    zipPath = zip?.absolutePath,
+                    zipPath = archive?.absolutePath,
                     sizeBytes = size,
-                    modifiedMs = zip?.lastModified() ?: f.lastModified()
+                    modifiedMs = archive?.lastModified() ?: f.lastModified()
                 )
             }
         }
@@ -72,11 +80,11 @@ object WorkspaceScanner {
         val dir = File(workDir)
         if (!dir.isDirectory) return null
         return dir.walkTopDown()
-            .filter { it.isFile && it.name.startsWith("STOMO_OS_", true) && it.name.endsWith(".zip", true) }
+            .filter { it.isFile && it.name.startsWith("STOMO_OS_", true) && isArchiveName(it.name) }
             .maxByOrNull { it.lastModified() }
             ?: dir.walkTopDown()
                 .filter {
-                    it.isFile && it.name.endsWith(".zip", true) &&
+                    it.isFile && isArchiveName(it.name) &&
                         it.parentFile?.name?.startsWith("STOMO_OUTPUT_", true) == true
                 }
                 .maxByOrNull { it.lastModified() }

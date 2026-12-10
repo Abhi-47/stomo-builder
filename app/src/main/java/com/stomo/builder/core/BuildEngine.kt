@@ -211,7 +211,7 @@ class BuildEngine(
             val scriptPath = ScriptInstaller.install(context, options.workDir, options.useBundledScript, shell)
                 .getOrElse { return@withContext BuildOutcome.Failed(-3, it.message ?: "Script install failed", 0) }
 
-            val launch = ArgBuilder.writeUtilityLauncher(options.workDir, scriptPath, mode, targetDir)
+            val launch = ArgBuilder.writeUtilityLauncher(options.workDir, scriptPath, mode, targetDir, options)
                 .getOrElse { return@withContext BuildOutcome.Failed(-5, it.message ?: "Utility launcher failed", 0) }
 
             log.app("Running ${mode.label} on $targetDir…")

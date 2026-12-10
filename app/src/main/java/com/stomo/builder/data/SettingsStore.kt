@@ -47,6 +47,8 @@ class SettingsStore(context: Context) {
             externalTermux = prefs.getBoolean(K_EXTERNAL_TERMUX, false),
             termuxBackground = prefs.getBoolean(K_TERMUX_BG, false),
             themeMode = prefs.getString(K_THEME_MODE, "system") ?: "system",
+            compressType = prefs.getString(K_COMPRESS_TYPE, "zip") ?: "zip",
+            compressLevel = prefs.getInt(K_COMPRESS_LEVEL, 6),
             selectedBaseZip = prefs.getString(K_SEL_BASE, "") ?: "",
             selectedDevicesZip = prefs.getString(K_SEL_DEVICES, "") ?: "",
             selectedFirmwarePath = prefs.getString(K_SEL_FW, "") ?: "",
@@ -75,6 +77,8 @@ class SettingsStore(context: Context) {
             .putBoolean(K_EXTERNAL_TERMUX, o.externalTermux)
             .putBoolean(K_TERMUX_BG, o.termuxBackground)
             .putString(K_THEME_MODE, o.themeMode)
+            .putString(K_COMPRESS_TYPE, o.compressType)
+            .putInt(K_COMPRESS_LEVEL, o.compressLevel)
             .putString(K_SEL_BASE, o.selectedBaseZip)
             .putString(K_SEL_DEVICES, o.selectedDevicesZip)
             .putString(K_SEL_FW, o.selectedFirmwarePath)
@@ -91,6 +95,7 @@ class SettingsStore(context: Context) {
         const val K_ENABLED_FLAGS = "enabled_flags"; const val K_DISABLED_FEAT_TOKENS = "disabled_feat_tokens"
         const val K_EXTRA_ARGS = "extra_args"; const val K_USE_BUNDLED = "use_bundled"
         const val K_EXTERNAL_TERMUX = "external_termux"; const val K_TERMUX_BG = "termux_bg"; const val K_THEME_MODE = "theme_mode"
+        const val K_COMPRESS_TYPE = "compress_type"; const val K_COMPRESS_LEVEL = "compress_level"
         const val K_SEL_BASE = "sel_base"; const val K_SEL_DEVICES = "sel_devices"
         const val K_SEL_FW = "sel_fw"; const val K_SEL_PTOOLS = "sel_ptools"; const val K_SEL_SCRIPT = "sel_script"
     }

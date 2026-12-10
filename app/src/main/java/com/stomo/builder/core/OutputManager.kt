@@ -9,12 +9,24 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 object OutputManager {
-    fun share(ctx: Context, path: String, mime: String = "application/zip"): Result<Unit> = runCatching {
+    fun mimeFor(path: String): String {
+        val lower = path.lowercase()
+        return when {
+            lower.endsWith(".7z") -> "application/x-7z-compressed"
+            lower.endsWith(".tar.zst") -> "application/zstd"
+            lower.endsWith(".tar.xz") -> "application/x-xz"
+            lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> "application/gzip"
+            lower.endsWith(".log") || lower.endsWith(".txt") -> "text/plain"
+            else -> "application/zip"
+        }
+    }
+
+    fun share(ctx: Context, path: String, mime: String? = null): Result<Unit> = runCatching {
         val f = File(path)
         if (!f.isFile) error("File not found: $path")
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = mime
+            type = mime ?: mimeFor(path)
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }

@@ -59,12 +59,17 @@ data class BuildOptions(
     val externalTermux: Boolean = false,
     val termuxBackground: Boolean = false,
     val themeMode: String = "system",
+    val compressType: String = CompressType.ZIP.id,
+    val compressLevel: Int = 6,
     val selectedBaseZip: String = "",
     val selectedDevicesZip: String = "",
     val selectedFirmwarePath: String = "",
     val selectedPtoolsZip: String = "",
     val selectedScriptPath: String = ""
 ) {
+    val effectiveCompressType: CompressType get() = CompressType.byId(compressType)
+    val effectiveCompressLevel: Int get() =
+        if (effectiveCompressType == CompressType.ZIP_STORE) 0 else compressLevel.coerceIn(0, 9)
     fun isFlagEnabled(flag: String): Boolean = flag in enabledFlags
 
     fun setFlag(flag: String, enabled: Boolean): BuildOptions {
@@ -96,10 +101,38 @@ data class BuildOptions(
     }
 }
 
+enum class CompressType(
+    val id: String,
+    val label: String,
+    val ext: String,
+    val hint: String
+) {
+    ZIP("zip", "ZIP · Deflate", ".zip", "Universal PC & Android flashable archive"),
+    ZIP_STORE("zip-store", "ZIP · Store", ".zip", "Fastest, uncompressed ZIP64"),
+    ZIP_LZMA("zip-lzma", "ZIP · LZMA", ".zip", "Smaller .zip (7-Zip / WinRAR / ZArchiver)"),
+    SEVEN_Z("7z", "7-Zip (.7z)", ".7z", "Smallest size, multi-threaded LZMA2"),
+    TAR_ZST("tar.zst", "TAR + Zstd", ".tar.zst", "Very fast + high compression"),
+    TAR_XZ("tar.xz", "TAR + XZ", ".tar.xz", "Maximum XZ compression"),
+    TAR_GZ("tar.gz", "TAR + GZip", ".tar.gz", "Classic compressed tarball");
+
+    companion object {
+        fun byId(id: String): CompressType = entries.firstOrNull { it.id.equals(id, true) } ?: ZIP
+    }
+}
+
+data class CompressLevelSpec(val level: Int, val label: String)
+
+val COMPRESS_LEVEL_PRESETS = listOf(
+    CompressLevelSpec(0, "Store (0)"),
+    CompressLevelSpec(1, "Fast (1)"),
+    CompressLevelSpec(6, "Balanced (6)"),
+    CompressLevelSpec(9, "Max (9)")
+)
+
 enum class UtilityMode(val label: String, val flag: String) {
     CONVERT_XML("Convert XML", "--convert-xml"),
     GEN_FLASH_BAT("Gen Flash .bat", "--gen-flash-bat"),
-    ZIP_ONLY("Repack ZIP", "--zip-only")
+    ZIP_ONLY("Repack Archive", "--zip-only")
 }
 
 data class FlagSpec(

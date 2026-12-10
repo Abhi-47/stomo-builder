@@ -19,7 +19,8 @@ object ScriptInspector {
 
     private val NON_BOOL_FLAGS = setOf(
         "--help", "--non-interactive", "--android", "--device", "--locale",
-        "--input", "--output", "--disable", "--enable", "--convert-xml", "--gen-flash-bat",
+        "--input", "--output", "--compress-type", "--compress-level",
+        "--disable", "--enable", "--convert-xml", "--gen-flash-bat",
         "--zip-only", "--list-flags", "--all-features", "--remove-gboard",
         "--debloat-gboard", "--skip-setup"
     )

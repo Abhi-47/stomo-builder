@@ -13,6 +13,8 @@ class ScriptInspectorTest {
             cat << 'EOF'
             Target & Build Options:
               --output <DIR>            Override output dir
+              --compress-type <type>    Archive format
+              --compress-level <0-9>    Compression level
               --keep-gboard             Keep stock Gboard
               --custom-fast             Enable custom fast mode
             Feature Flags (ALL ON by default):
@@ -23,6 +25,8 @@ class ScriptInspectorTest {
             while [ ${'$'}# -gt 0 ]; do
               case "${'$'}1" in
                 --output) need_val "${'$'}1" "${'$'}#"; OUT="${'$'}2"; shift ;;
+                --compress-type) need_val "${'$'}1" "${'$'}#"; CT="${'$'}2"; shift ;;
+                --compress-level) need_val "${'$'}1" "${'$'}#"; CL="${'$'}2"; shift ;;
                 --keep-gboard) DEBLOAT_GBOARD=0 ;;
                 --custom-fast) FAST=1 ;;
                 --hidden-flag) HIDDEN=1 ;;
@@ -41,6 +45,8 @@ class ScriptInspectorTest {
 
         val caps = ScriptInspector.parseScript(customScript)
         assertTrue(caps.flags.none { it.flag == "--output" })
+        assertTrue(caps.flags.none { it.flag == "--compress-type" })
+        assertTrue(caps.flags.none { it.flag == "--compress-level" })
         assertTrue(caps.flags.any { it.flag == "--keep-gboard" })
         assertTrue(caps.flags.any { it.flag == "--custom-fast" })
         assertTrue(caps.flags.any { it.flag == "--hidden-flag" })

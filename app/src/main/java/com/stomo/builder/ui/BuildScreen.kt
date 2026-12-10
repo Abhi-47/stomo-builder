@@ -90,6 +90,8 @@ import com.stomo.builder.core.BuildState
 import com.stomo.builder.core.EnvStatus
 import com.stomo.builder.core.LogLine
 import com.stomo.builder.model.BuildOptions
+import com.stomo.builder.model.COMPRESS_LEVEL_PRESETS
+import com.stomo.builder.model.CompressType
 import com.stomo.builder.model.OutputArtifact
 import com.stomo.builder.model.UtilityMode
 import com.stomo.builder.model.Workspace
@@ -250,10 +252,11 @@ fun BuildScreen(
 
             item {
                 val targetLbl = if (options.androidVersion > 0) "Android ${options.androidVersion}" else "Android Auto"
+                val compSummary = if (options.skipZip) "No Archive"
+                else "${options.effectiveCompressType.label} · L${options.effectiveCompressLevel}"
                 CollapsibleSectionCard(
                     title = "Target & Build Flags",
-                    summary = "$targetLbl · ${options.locale} · " +
-                        if (options.externalTermux) "External Termux" else "Built-in Termux",
+                    summary = "$targetLbl · ${options.locale} · $compSummary",
                     expanded = optionsExpanded,
                     onToggle = { optionsExpanded = !optionsExpanded }
                 ) {
@@ -280,6 +283,56 @@ fun BuildScreen(
                                 onClick = { vm.update { it.copy(locale = loc) } },
                                 label = { Text(loc) }
                             )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    val curType = options.effectiveCompressType
+                    val skipZipOn = options.skipZip || "--skip-zip" in options.enabledFlags
+                    Text(
+                        "Output Archive & Compression",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        if (skipZipOn) "Disabled because --skip-zip is enabled (still used by Repack Archive utility)."
+                        else "${curType.ext} · ${curType.hint} (CRC-verified for flashing)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        CompressType.entries.forEach { ct ->
+                            FilterChip(
+                                selected = curType == ct,
+                                enabled = !skipZipOn,
+                                onClick = {
+                                    vm.update {
+                                        val nextLvl = if (ct == CompressType.ZIP_STORE) 0
+                                        else if (it.compressLevel == 0) 6 else it.compressLevel
+                                        it.copy(compressType = ct.id, compressLevel = nextLvl)
+                                    }
+                                },
+                                label = { Text(ct.label) }
+                            )
+                        }
+                    }
+
+                    if (!skipZipOn && curType != CompressType.ZIP_STORE) {
+                        Text("Compression Level", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            COMPRESS_LEVEL_PRESETS.forEach { spec ->
+                                FilterChip(
+                                    selected = options.effectiveCompressLevel == spec.level,
+                                    onClick = { vm.update { it.copy(compressLevel = spec.level) } },
+                                    label = { Text(spec.label) }
+                                )
+                            }
                         }
                     }
 
@@ -362,7 +415,7 @@ fun BuildScreen(
             item {
                 CollapsibleSectionCard(
                     title = "Utilities & Flash Tools",
-                    summary = "Convert XML · Gen #FLASH_STOMO_EN.bat · Repack ZIP",
+                    summary = "Convert XML · Gen #FLASH_STOMO_EN.bat · Repack ${options.effectiveCompressType.ext}",
                     expanded = utilsExpanded,
                     onToggle = { utilsExpanded = !utilsExpanded }
                 ) {
@@ -377,7 +430,13 @@ fun BuildScreen(
                             OutlinedButton(
                                 onClick = { vm.startUtility(mode, targetDir) },
                                 enabled = !buildState.isRunning && env.rooted
-                            ) { Text(mode.label) }
+                            ) {
+                                Text(
+                                    if (mode == UtilityMode.ZIP_ONLY)
+                                        "Repack ${options.effectiveCompressType.ext} (L${options.effectiveCompressLevel})"
+                                    else mode.label
+                                )
+                            }
                         }
                     }
                 }

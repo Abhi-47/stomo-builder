@@ -100,6 +100,9 @@ SKIP_ZIP=0
 SKIP_XML=0
 UNCOMPRESSED_EROFS=0
 DEBUG_ADB=0
+COMPRESS_TYPE="zip"
+COMPRESS_LEVEL="6"
+LAST_ARCHIVE_NAME=""
 CLI_DISABLE_LIST=""
 CLI_ENABLE_LIST=""
 
@@ -144,7 +147,9 @@ Target & Build Options:
   --remove-gboard           Also remove Gboard during bloat removal (default, alias: --debloat-gboard)
   --input <DIR>             Override input directory (auto-detected by default)
   --output <DIR>            Override parent directory for STOMO_OUTPUT_* folder
-  --skip-zip                Do not create the final flashable .zip
+  --compress-type <type>    Archive format: zip (default), zip-store, zip-lzma, 7z, tar.zst, tar.xz, tar.gz
+  --compress-level <0-9>    Compression level: 0 (store), 1 (fast), 6 (balanced), 9 (max)
+  --skip-zip                Do not create the final flashable archive
   --skip-xml                Do not run XML -> fastboot script converter
   --uncompressed-erofs      Repack EROFS uncompressed (larger, matches stock/DNA fallback)
   --debug-adb               Enable unauthenticated ADB (ro.adb.secure=0) for boot logcat
@@ -204,6 +209,8 @@ while [ $# -gt 0 ]; do
         --enable)             need_val "$1" "$#"; CLI_ENABLE_LIST="$CLI_ENABLE_LIST $2"; shift ;;
         --input)              need_val "$1" "$#"; ARG_DIR="$2"; shift ;;
         --output)             need_val "$1" "$#"; CLI_OUT_DIR="$2"; shift ;;
+        --compress-type)      need_val "$1" "$#"; COMPRESS_TYPE="$2"; shift ;;
+        --compress-level)     need_val "$1" "$#"; COMPRESS_LEVEL="$2"; shift ;;
         --skip-zip)           SKIP_ZIP=1 ;;
         --skip-xml)           SKIP_XML=1 ;;
         --uncompressed-erofs) UNCOMPRESSED_EROFS=1 ;;
@@ -716,35 +723,170 @@ PYEOF
     fi
 }
 
+normalize_compress_opts() {
+    local t
+    t=$(printf '%s' "${COMPRESS_TYPE:-zip}" | tr '[:upper:]' '[:lower:]')
+    case "$t" in
+        zip|deflate|zip-deflate) COMPRESS_TYPE="zip" ;;
+        zip-store|store|none|raw) COMPRESS_TYPE="zip-store" ;;
+        zip-lzma|lzma) COMPRESS_TYPE="zip-lzma" ;;
+        7z|7zip|lzma2) COMPRESS_TYPE="7z" ;;
+        tar.zst|zstd|zst|tzst) COMPRESS_TYPE="tar.zst" ;;
+        tar.xz|xz|txz) COMPRESS_TYPE="tar.xz" ;;
+        tar.gz|gzip|gz|tgz) COMPRESS_TYPE="tar.gz" ;;
+        *) die "Unknown --compress-type: $COMPRESS_TYPE (use: zip, zip-store, zip-lzma, 7z, tar.zst, tar.xz, tar.gz)" ;;
+    esac
+
+    local lvl
+    lvl=$(printf '%s' "${COMPRESS_LEVEL:-6}" | tr '[:upper:]' '[:lower:]')
+    case "$lvl" in
+        store|none|off) COMPRESS_LEVEL=0 ;;
+        fast|low) COMPRESS_LEVEL=1 ;;
+        balanced|medium|med|default) COMPRESS_LEVEL=6 ;;
+        max|best|ultra|high) COMPRESS_LEVEL=9 ;;
+        [0-9]) COMPRESS_LEVEL="$lvl" ;;
+        *) die "Invalid --compress-level: $COMPRESS_LEVEL (use 0-9 or store/fast/balanced/max)" ;;
+    esac
+
+    if [ "$COMPRESS_TYPE" = "zip-store" ]; then
+        COMPRESS_LEVEL=0
+    elif [ "$COMPRESS_TYPE" = "zip" ] && [ "$COMPRESS_LEVEL" -eq 0 ]; then
+        COMPRESS_TYPE="zip-store"
+    fi
+}
+
+archive_ext_for_type() {
+    case "$1" in
+        zip|zip-store|zip-lzma) echo "zip" ;;
+        7z) echo "7z" ;;
+        tar.zst) echo "tar.zst" ;;
+        tar.xz) echo "tar.xz" ;;
+        tar.gz) echo "tar.gz" ;;
+        *) echo "zip" ;;
+    esac
+}
+
 build_working_zip() {
     local out_dir="$1"
-    local zip_name="$2"
-    local out_zip="$out_dir/$zip_name"
+    local req_name="$2"
 
     [ -d "$out_dir" ] || die "Output directory not found: $out_dir"
-    rm -f "$out_zip"
+    normalize_compress_opts
 
-    info "Packaging all output files into $zip_name (Store / ZIP64)..."
+    local base_name="$req_name"
+    base_name="${base_name%.tar.zst}"
+    base_name="${base_name%.tar.xz}"
+    base_name="${base_name%.tar.gz}"
+    base_name="${base_name%.zip}"
+    base_name="${base_name%.7z}"
 
+    local ext
+    ext=$(archive_ext_for_type "$COMPRESS_TYPE")
+    local final_name="${base_name}.${ext}"
+    local out_archive="$out_dir/$final_name"
+    LAST_ARCHIVE_NAME="$final_name"
+
+    rm -f "$out_archive"
+
+    local list_file
+    list_file=$(mktemp "${TMPDIR:-/tmp}/stomo_pkg_XXXXXX") || die "mktemp failed"
+
+    local raw_bytes=0
+    local file_count=0
     if command -v python3 >/dev/null 2>&1; then
-        python3 - "$out_dir" "$out_zip" << 'PYEOF'
-import sys, os, zipfile, shutil
+        local stats
+        stats=$(python3 - "$out_dir" "$list_file" << 'PYEOF'
+import sys, os
 
-out_dir, out_zip = sys.argv[1], sys.argv[2]
-zip_basename = os.path.basename(out_zip)
+out_dir, list_path = sys.argv[1], sys.argv[2]
+SKIP_EXTS = (".zip", ".7z", ".tar.gz", ".tar.xz", ".tar.zst", ".tgz", ".txz")
 
 files = []
+total = 0
 for root, _, fnames in sorted(os.walk(out_dir)):
     for entry in sorted(fnames):
         full = os.path.join(root, entry)
         rel = os.path.relpath(full, out_dir).replace("\\", "/")
-        if entry == zip_basename or entry.endswith(".zip") or entry.startswith(".") or "/." in rel:
+        low = entry.lower()
+        if entry.startswith(".") or "/." in rel or low.endswith(SKIP_EXTS):
             continue
-        files.append((rel, full, os.path.getsize(full)))
+        files.append(rel)
+        total += os.path.getsize(full)
 
+with open(list_path, "w", encoding="utf-8") as lf:
+    for rel in files:
+        lf.write(rel + "\n")
+
+print(f"{len(files)}|{total}")
+PYEOF
+        )
+        file_count="${stats%%|*}"
+        raw_bytes="${stats##*|}"
+    else
+        (
+            cd "$out_dir" || exit 1
+            find . -type f ! -name '.*' ! -path '*/.*' \
+                ! -name '*.zip' ! -name '*.7z' ! -name '*.tar.gz' \
+                ! -name '*.tar.xz' ! -name '*.tar.zst' ! -name '*.tgz' ! -name '*.txz' \
+                | sed 's|^\./||' | sort > "$list_file"
+        )
+        file_count=$(wc -l < "$list_file" | awk '{print $1}')
+    fi
+
+    if [ "${file_count:-0}" -le 0 ]; then
+        rm -f "$list_file"
+        die "No flashing files found to package in $out_dir."
+    fi
+
+    local sevenz_bin=""
+    if command -v 7zz >/dev/null 2>&1; then sevenz_bin=$(command -v 7zz)
+    elif command -v 7z >/dev/null 2>&1; then sevenz_bin=$(command -v 7z)
+    fi
+
+    info "Packaging $file_count files into $final_name (type: $COMPRESS_TYPE, level: $COMPRESS_LEVEL)..."
+
+    if [ "$COMPRESS_TYPE" = "7z" ]; then
+        [ -n "$sevenz_bin" ] || { rm -f "$list_file"; die "7z compression requires 7zz/7z (tap 'Setup Termux & Deps' or select ZIP / TAR)."; }
+        (
+            cd "$out_dir" || exit 1
+            "$sevenz_bin" a -t7z -m0=lzma2 "-mx=$COMPRESS_LEVEL" -mmt=on -y -bd -scsUTF-8 "$out_archive" "@$list_file"
+        ) || { rm -f "$list_file"; die "7z compression failed for $final_name"; }
+        info "Verifying 7z archive integrity..."
+        "$sevenz_bin" t -bd "$out_archive" >/dev/null || { rm -f "$list_file"; die "7z CRC integrity check failed on $final_name"; }
+
+    elif [ "$COMPRESS_TYPE" = "zip" ] || [ "$COMPRESS_TYPE" = "zip-lzma" ] || [ "$COMPRESS_TYPE" = "zip-store" ]; then
+        local used_tool=""
+        if [ "$COMPRESS_TYPE" != "zip-store" ] && [ "$COMPRESS_LEVEL" -gt 0 ] && [ -n "$sevenz_bin" ]; then
+            local mm="Deflate"
+            [ "$COMPRESS_TYPE" = "zip-lzma" ] && mm="LZMA"
+            (
+                cd "$out_dir" || exit 1
+                "$sevenz_bin" a -tzip "-mm=$mm" "-mx=$COMPRESS_LEVEL" -mmt=on -y -bd -scsUTF-8 "$out_archive" "@$list_file"
+            ) || { rm -f "$list_file"; die "7zz ZIP packaging failed for $final_name"; }
+            info "Verifying ZIP64 CRC integrity..."
+            "$sevenz_bin" t -bd "$out_archive" >/dev/null || { rm -f "$list_file"; die "ZIP CRC integrity check failed on $final_name"; }
+            used_tool="7zz"
+        fi
+
+        if [ -z "$used_tool" ] && command -v python3 >/dev/null 2>&1; then
+            python3 - "$out_dir" "$out_archive" "$list_file" "$COMPRESS_TYPE" "$COMPRESS_LEVEL" << 'PYEOF'
+import sys, os, zipfile, shutil
+
+out_dir, out_zip, list_path, ctype, clvl = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5])
+with open(list_path, "r", encoding="utf-8") as lf:
+    rels = [line.rstrip("\n") for line in lf if line.strip()]
+
+files = [(r, os.path.join(out_dir, r), os.path.getsize(os.path.join(out_dir, r))) for r in rels]
 if not files:
     sys.stderr.write("No files found to package!\n")
     sys.exit(1)
+
+if ctype == "zip-store" or clvl == 0:
+    method, lvl = zipfile.ZIP_STORED, None
+elif ctype == "zip-lzma":
+    method, lvl = zipfile.ZIP_LZMA, None
+else:
+    method, lvl = zipfile.ZIP_DEFLATED, clvl
 
 total_bytes = sum(sz for _, _, sz in files) or 1
 written_bytes = 0
@@ -752,10 +894,14 @@ chunk_size = 4 * 1024 * 1024
 is_tty = sys.stdout.isatty()
 cols = max(44, shutil.get_terminal_size((68, 24)).columns - 1)
 
-with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+zf_kwargs = {"compression": method, "allowZip64": True}
+if lvl is not None:
+    zf_kwargs["compresslevel"] = lvl
+
+with zipfile.ZipFile(out_zip, "w", **zf_kwargs) as zf:
     for name, full, _ in files:
         zi = zipfile.ZipInfo.from_file(full, arcname=name)
-        zi.compress_type = zipfile.ZIP_STORED
+        zi.compress_type = method
         with open(full, "rb") as src, zf.open(zi, "w", force_zip64=True) as dst:
             while True:
                 buf = src.read(chunk_size)
@@ -786,7 +932,6 @@ else:
     sys.stdout.write(f"\r  ✓ Zip [████████████████] 100% | {total_bytes/(1024*1024):,.0f} MB | {len(files)} files\n")
 sys.stdout.flush()
 
-# Verify central directory & CRC integrity on stored ZIP
 with zipfile.ZipFile(out_zip, "r") as zf:
     names = zf.namelist()
     if len(names) != len(files):
@@ -796,29 +941,167 @@ with zipfile.ZipFile(out_zip, "r") as zf:
     if bad is not None:
         sys.stderr.write(f"ZIP CRC verification failed on: {bad}\n")
         sys.exit(1)
-print(f"  [OK] Verified ZIP64 archive: {out_zip} ({len(names)} files, {os.path.getsize(out_zip)/(1024*1024*1024):.2f} GB)")
+PYEOF
+            used_tool="python3"
+        elif [ -z "$used_tool" ]; then
+            local zip_bin=""
+            if [ -n "${ZIP_CMD:-}" ] && [ -x "${ZIP_CMD:-}" ]; then zip_bin="$ZIP_CMD"
+            elif command -v zip >/dev/null 2>&1; then zip_bin=$(command -v zip)
+            fi
+            [ -n "$zip_bin" ] || { rm -f "$list_file"; die "Neither 7zz, python3, nor zip binary available to create $final_name."; }
+            (
+                cd "$out_dir" || exit 1
+                "$zip_bin" "-$COMPRESS_LEVEL" -r -@ "$out_archive" < "$list_file"
+            ) || { rm -f "$list_file"; die "zip failed for $final_name"; }
+        fi
+
+    elif [ "$COMPRESS_TYPE" = "tar.zst" ] || [ "$COMPRESS_TYPE" = "tar.xz" ] || [ "$COMPRESS_TYPE" = "tar.gz" ]; then
+        if command -v python3 >/dev/null 2>&1; then
+            python3 - "$out_dir" "$out_archive" "$list_file" "$COMPRESS_TYPE" "$COMPRESS_LEVEL" << 'PYEOF'
+import sys, os, tarfile, shutil, subprocess
+
+out_dir, out_arch, list_path, ctype, clvl = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5])
+with open(list_path, "r", encoding="utf-8") as lf:
+    rels = [line.rstrip("\n") for line in lf if line.strip()]
+
+files = [(r, os.path.join(out_dir, r), os.path.getsize(os.path.join(out_dir, r))) for r in rels]
+total_bytes = sum(sz for _, _, sz in files) or 1
+is_tty = sys.stdout.isatty()
+cols = max(44, shutil.get_terminal_size((68, 24)).columns - 1)
+
+def show_prog(done, name):
+    pct = min(100, int(done * 100 / total_bytes))
+    filled = int(pct * 16 / 100)
+    bar = "█" * filled + "░" * (16 - filled)
+    mb_d = done / (1024 * 1024)
+    mb_t = total_bytes / (1024 * 1024)
+    prefix_s = "  › Pack "
+    mid_s = f" {pct:3d}% | {mb_d:,.0f}/{mb_t:,.0f}MB | "
+    nm_s = name[:min(18, max(4, cols - len(prefix_s) - 18 - len(mid_s)))]
+    if is_tty:
+        bar_c = f"\033[1;92m{'█' * filled}\033[0;37m{'░' * (16 - filled)}\033[1;96m"
+        sys.stdout.write(f"\033[2K\r\033[1;96m{prefix_s}[{bar_c}] \033[1;93m{pct:3d}% \033[0;37m| {mb_d:,.0f}/{mb_t:,.0f}MB | \033[0;96m{nm_s}\033[0m")
+    else:
+        sys.stdout.write(f"\r{prefix_s}[{bar}]{mid_s}{nm_s}"[:cols])
+    sys.stdout.flush()
+
+def finish_prog():
+    if is_tty:
+        sys.stdout.write(f"\033[2K\r\033[1;92m  ✓ Pack [████████████████] \033[1;93m100% \033[0;97m| {total_bytes/(1024*1024):,.0f} MB | {len(files)} files\033[0m\n")
+    else:
+        sys.stdout.write(f"\r  ✓ Pack [████████████████] 100% | {total_bytes/(1024*1024):,.0f} MB | {len(files)} files\n")
+    sys.stdout.flush()
+
+def write_tar_stream(tf):
+    done = 0
+    for rel, full, sz in files:
+        ti = tf.gettarinfo(full, arcname=rel)
+        if ti.isreg():
+            with open(full, "rb") as src:
+                tf.addfile(ti, src)
+        else:
+            tf.addfile(ti)
+        done += sz
+        show_prog(done, rel)
+
+cli_cmd = None
+verify_cmd = None
+if ctype == "tar.zst":
+    zstd_lvl = {0: 1, 1: 1, 2: 2, 3: 3, 4: 4, 5: 6, 6: 6, 7: 9, 8: 12, 9: 15}.get(clvl, 6)
+    zbin = shutil.which("zstd")
+    if zbin:
+        cli_cmd = [zbin, "-T0", f"-{zstd_lvl}", "-f", "-o", out_arch]
+        verify_cmd = [zbin, "-t", out_arch]
+elif ctype == "tar.xz":
+    xbin = shutil.which("xz")
+    if xbin:
+        cli_cmd = [xbin, "-T0", f"-{clvl}", "-c"]
+        verify_cmd = [xbin, "-t", out_arch]
+elif ctype == "tar.gz":
+    gz_lvl = max(1, clvl)
+    gbin = shutil.which("gzip")
+    if gbin:
+        cli_cmd = [gbin, f"-{gz_lvl}", "-c"]
+        verify_cmd = [gbin, "-t", out_arch]
+
+if cli_cmd:
+    if ctype == "tar.zst":
+        proc = subprocess.Popen(cli_cmd, stdin=subprocess.PIPE)
+        with tarfile.open(fileobj=proc.stdin, mode="w|", format=tarfile.PAX_FORMAT) as tf:
+            write_tar_stream(tf)
+        proc.stdin.close()
+        rc = proc.wait()
+        if rc != 0:
+            raise SystemExit(f"{ctype} compression exited with {rc}")
+    else:
+        with open(out_arch, "wb") as fout:
+            proc = subprocess.Popen(cli_cmd, stdin=subprocess.PIPE, stdout=fout)
+            with tarfile.open(fileobj=proc.stdin, mode="w|", format=tarfile.PAX_FORMAT) as tf:
+                write_tar_stream(tf)
+            proc.stdin.close()
+            rc = proc.wait()
+            if rc != 0:
+                raise SystemExit(f"{ctype} compression exited with {rc}")
+    finish_prog()
+    if verify_cmd:
+        subprocess.run(verify_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+else:
+    if ctype == "tar.zst":
+        try:
+            from compression import zstd as py_zstd
+        except ImportError:
+            raise SystemExit("zstd binary not found and Python compression.zstd unavailable")
+        with py_zstd.open(out_arch, "wb", level=max(1, clvl)) as zf:
+            with tarfile.open(fileobj=zf, mode="w|", format=tarfile.PAX_FORMAT) as tf:
+                write_tar_stream(tf)
+        finish_prog()
+        with py_zstd.open(out_arch, "rb") as zf:
+            with tarfile.open(fileobj=zf, mode="r|*") as tf:
+                cnt = sum(1 for _ in tf)
+    elif ctype == "tar.xz":
+        with tarfile.open(out_arch, "w:xz", preset=clvl, format=tarfile.PAX_FORMAT) as tf:
+            write_tar_stream(tf)
+        finish_prog()
+        with tarfile.open(out_arch, "r:xz") as tf:
+            cnt = len(tf.getmembers())
+    else:
+        with tarfile.open(out_arch, "w:gz", compresslevel=max(1, clvl), format=tarfile.PAX_FORMAT) as tf:
+            write_tar_stream(tf)
+        finish_prog()
+        with tarfile.open(out_arch, "r:gz") as tf:
+            cnt = len(tf.getmembers())
+    if cnt != len(files):
+        raise SystemExit(f"TAR verification failed: expected {len(files)} entries, got {cnt}")
+PYEOF
+        else
+            rm -f "$list_file"
+            die "python3 is required to create verified $COMPRESS_TYPE archives."
+        fi
+    fi
+
+    rm -f "$list_file"
+    [ -s "$out_archive" ] || die "Created archive is empty: $out_archive"
+
+    local out_bytes
+    out_bytes=$(wc -c < "$out_archive" 2>/dev/null || echo 0)
+    if command -v python3 >/dev/null 2>&1 && [ "${raw_bytes:-0}" -gt 0 ] 2>/dev/null; then
+        python3 - "$out_archive" "$file_count" "$raw_bytes" "$out_bytes" << 'PYEOF'
+import sys
+arch, cnt, raw_b, out_b = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+pct = max(0.0, (1.0 - (out_b / raw_b)) * 100.0) if raw_b > 0 else 0.0
+def fmt(b):
+    for u in ("B", "KB", "MB", "GB"):
+        if b < 1024 or u == "GB":
+            return f"{b:.2f} {u}" if u == "GB" else f"{b:.1f} {u}"
+        b /= 1024.0
+print(f"  [OK] Verified archive: {arch} ({cnt} files | {fmt(raw_b)} -> {fmt(out_b)}, {pct:.1f}% saved)")
 PYEOF
     else
-        local zip_bin=""
-        if [ -n "${ZIP_CMD:-}" ] && [ -x "${ZIP_CMD:-}" ]; then
-            zip_bin="$ZIP_CMD"
-        elif command -v zip >/dev/null 2>&1; then
-            zip_bin=$(command -v zip)
-        else
-            die "Neither python3 nor zip binary is available to create $zip_name."
-        fi
-        (
-            cd "$out_dir" || exit 1
-            items=()
-            for f in *; do
-                [ -e "$f" ] || continue
-                case "$f" in *.zip|.*) continue ;; esac
-                items+=("$f")
-            done
-            [ "${#items[@]}" -gt 0 ] || die "No files found to package in $out_dir."
-            "$zip_bin" -0 -r -v "$out_zip" "${items[@]}" -x ".*" "*/.*" "*.zip"
-        )
-        ok "Created $out_zip"
+        ok "Created verified archive: $out_archive ($file_count files)"
+    fi
+
+    if [ "$MODE" = "zip_only" ]; then
+        printf "  ${C_GREEN}Flash ZIP  :${C_RST} ${C_WHITE}%s${C_RST}\n" "$out_archive"
     fi
 }
 
@@ -2995,15 +3278,16 @@ if [ "$SKIP_XML" -eq 0 ]; then
     fi
 fi
 
-# --- Step 11: Build Working Flashable ZIP64 Archive ---
-step_banner 11 "Building working flashable ZIP with all files..."
+# --- Step 11: Build Working Flashable Archive ---
+step_banner 11 "Building verified flashable archive with all files..."
 
 BUILD_DATE=$(date +%Y%m%d 2>/dev/null || echo "build")
-FINAL_ZIP_NAME="STOMO_OS_${DEV_SLUG}_A${ANDROID_NUM}_${BUILD_DATE}.zip"
+FINAL_ZIP_NAME="STOMO_OS_${DEV_SLUG}_A${ANDROID_NUM}_${BUILD_DATE}"
 if [ "$SKIP_ZIP" -eq 0 ]; then
     build_working_zip "$OUTPUT_DIR" "$FINAL_ZIP_NAME"
+    FINAL_ZIP_NAME="$LAST_ARCHIVE_NAME"
 else
-    warn "Skipping final ZIP creation (--skip-zip set)."
+    warn "Skipping final archive creation (--skip-zip set)."
 fi
 
 TOTAL_TIME=$(elapsed_str)
@@ -3017,6 +3301,7 @@ printf "  ${C_CYAN}Android    :${C_RST} ${C_GREEN}Android %s${C_RST} (%s)\n" "$A
 printf "  ${C_CYAN}Elapsed    :${C_RST} ${C_YELLOW}%s${C_RST}\n" "$TOTAL_TIME"
 printf "  ${C_CYAN}Output Dir :${C_RST} %s\n" "$OUTPUT_DIR"
 if [ "$SKIP_ZIP" -eq 0 ]; then
+    printf "  ${C_CYAN}Archive    :${C_RST} %s (level %s)\n" "$COMPRESS_TYPE" "$COMPRESS_LEVEL"
     printf "  ${C_GREEN}Flash ZIP  :${C_RST} ${C_WHITE}%s${C_RST}\n" "$OUTPUT_DIR/$FINAL_ZIP_NAME"
 fi
 printf "${C_BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${C_RST}\n"

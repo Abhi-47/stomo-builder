@@ -30,7 +30,7 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-      - name: Bundle offline Termux aarch64 runtime (bash + python + unzip)
+      - name: Bundle offline Termux aarch64 runtime (bash + python + 7zip + zstd + xz + zip)
         run: |
           python3 - << 'PYEOF'
           import os, re, shutil, subprocess, urllib.request, zipfile
@@ -120,8 +120,11 @@ jobs:
                           break
               needed.append(pkg_name)
 
-          for root_pkg in ["python", "unzip", "zip"]:
-              resolve(root_pkg)
+          for root_pkg in ["python", "unzip", "zip", "7zip", "zstd", "xz-utils", "gzip", "tar"]:
+              if root_pkg in pkgs:
+                  resolve(root_pkg)
+              else:
+                  print(f"Optional package not in index, skipping: {root_pkg}")
 
           print("Installing offline packages into bundle:", needed)
           for pkg_name in needed:
@@ -165,6 +168,33 @@ jobs:
           grep -q "fastboot flash boot boot.img" "$TMP/#flashfile.bat"
           bash app/src/main/assets/build_stomo.sh --gen-flash-bat "$TMP" >/dev/null
           grep -q "LOGICAL_REQUIRED=product system system_ext vendor" "$TMP/#FLASH_STOMO_EN.bat"
+          # Verify archive compression types & byte-exact extraction for flashing files
+          mkdir -p "$TMP/platform-tools"
+          dd if=/dev/zero bs=4096 count=16 of="$TMP/vbmeta.img" status=none
+          printf 'fastboot dummy' > "$TMP/platform-tools/fastboot"
+          ORIG_HASH=$(sha256sum "$TMP/vbmeta.img" "$TMP/#FLASH_STOMO_EN.bat" "$TMP/platform-tools/fastboot")
+          for spec in "zip:1:zip" "zip-store:0:zip" "zip-lzma:6:zip" "7z:6:7z" "tar.zst:6:tar.zst" "tar.xz:1:tar.xz" "tar.gz:6:tar.gz"; do
+            IFS=: read -r ctype clvl cext <<< "$spec"
+            if [ "$ctype" = "7z" ] && ! command -v 7zz >/dev/null 2>&1 && ! command -v 7z >/dev/null 2>&1; then
+              echo "Skipping 7z check (no 7z on runner)"
+              continue
+            fi
+            bash app/src/main/assets/build_stomo.sh --zip-only "$TMP" -d eqe -a 16 --compress-type "$ctype" --compress-level "$clvl"
+            arch=$(ls -t "$TMP"/STOMO_OS_*."$cext" | head -n 1)
+            test -s "$arch"
+            EXT_DIR="$TMP/ext_${ctype//./_}"
+            mkdir -p "$EXT_DIR"
+            case "$cext" in
+              zip) python3 -m zipfile -e "$arch" "$EXT_DIR" || 7z x -y -o"$EXT_DIR" "$arch" >/dev/null ;;
+              7z) (command -v 7zz || command -v 7z) >/dev/null && $(command -v 7zz || command -v 7z) x -y -o"$EXT_DIR" "$arch" >/dev/null ;;
+              tar.zst) zstd -d -c "$arch" | tar -xf - -C "$EXT_DIR" ;;
+              tar.xz) tar -xJf "$arch" -C "$EXT_DIR" ;;
+              tar.gz) tar -xzf "$arch" -C "$EXT_DIR" ;;
+            esac
+            EXT_HASH=$(cd "$EXT_DIR" && sha256sum vbmeta.img '#FLASH_STOMO_EN.bat' platform-tools/fastboot | sed "s|  |  $TMP/|")
+            diff -u <(printf '%s\n' "$ORIG_HASH") <(printf '%s\n' "$EXT_HASH")
+            rm -rf "$EXT_DIR" "$arch"
+          done
           rm -rf "$TMP"
 
       - name: Run unit tests & build debug & release APKs

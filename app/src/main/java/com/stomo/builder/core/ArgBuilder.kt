@@ -16,6 +16,10 @@ object ArgBuilder {
         if (o.androidVersion > 0) { a += "-a"; a += o.androidVersion.toString() }
         if (o.deviceCodename.isNotBlank()) { a += "-d"; a += o.deviceCodename.trim().lowercase() }
         if (o.locale.isNotBlank()) { a += "-l"; a += o.locale.trim() }
+        if (!o.skipZip && "--skip-zip" !in o.enabledFlags) {
+            a += "--compress-type"; a += o.effectiveCompressType.id
+            a += "--compress-level"; a += o.effectiveCompressLevel.toString()
+        }
         if ("--keep-gboard" !in o.enabledFlags && !o.keepGboard) a += "--remove-gboard"
         o.enabledFlags.sorted().forEach { a += it }
         o.disabledFeatureTokens.sorted().forEach { tok ->
@@ -101,13 +105,18 @@ object ArgBuilder {
         workDir: String,
         scriptPath: String,
         mode: UtilityMode,
-        targetDir: String
+        targetDir: String,
+        options: BuildOptions = BuildOptions()
     ): Result<Launch> {
         val dir = File(workDir)
         if (!dir.exists()) dir.mkdirs()
         val live = File(dir, ".stomo_live.log")
         val exit = File(dir, ".stomo_exit")
         val launcher = File(dir, ".stomo_util.sh")
+        val extraUtilArgs = if (mode == UtilityMode.ZIP_ONLY) {
+            " --compress-type " + quote(options.effectiveCompressType.id) +
+                " --compress-level " + quote(options.effectiveCompressLevel.toString())
+        } else ""
         val body = buildString {
             append("#!").append(RootShell.TERMUX_BASH).append('\n')
             append(RootShell.termuxEnvPrefix()).append('\n')
@@ -116,6 +125,7 @@ object ArgBuilder {
             append("rm -f ").append(quote(live.absolutePath)).append(' ').append(quote(exit.absolutePath)).append('\n')
             append(RootShell.TERMUX_BASH).append(' ').append(quote(scriptPath))
                 .append(' ').append(mode.flag).append(' ').append(quote(targetDir))
+                .append(extraUtilArgs)
                 .append(" 2>&1 | tee ").append(quote(live.absolutePath)).append('\n')
             append("code=\${PIPESTATUS[0]}\n")
             append("echo \"").append(LogTailer.EXIT_MARKER).append("\$code\" >> ").append(quote(live.absolutePath)).append('\n')

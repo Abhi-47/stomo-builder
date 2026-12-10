@@ -16,7 +16,7 @@ object LogParser {
     }
 
     fun parseZipPath(line: String): String? {
-        val m = Regex("Flash ZIP\\s*:\\s*(.+)").find(line) ?: return null
+        val m = Regex("(?:Flash ZIP|Flash Archive|Flash File)\\s*:\\s*(.+)").find(line) ?: return null
         return m.groupValues[1].trim()
     }
 
